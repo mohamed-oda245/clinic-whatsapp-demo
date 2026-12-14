@@ -31,6 +31,13 @@
       }
     ],
 
+    // where a booking came from: add an entry here and it shows up in the desk form and on every card
+    sources: [
+      { id: "whatsapp", ar: "واتساب", en: "WhatsApp" },
+      { id: "phone", ar: "تليفون", en: "Phone" },
+      { id: "walkin", ar: "زيارة", en: "Walk-in" }
+    ],
+
     services: [
       { id: "consult", ar: "كشف واستشارة", en: "Consultation", price: 300, mins: 20 },
       { id: "botox", ar: "بوتوكس", en: "Botox", price: 3500, mins: 30 },

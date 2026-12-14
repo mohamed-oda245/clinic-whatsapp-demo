@@ -285,6 +285,39 @@ const live = E.newState(realNow);
 ok("a state seeded from a real clock offers nothing in the past", E.freeSlots(live, "tag").every(t => t >= realNow));
 ok("no seeded booking sits in the past", live.bookings.filter(b => b.status === "booked").every(b => b.t > realNow));
 
+// --- the desk: a booking taken by phone, from any source ---
+s = E.newState();
+const deskSlot = s.slots.find(x => x.b === "tag" && x.t > s.now + 3 * 60 * 60 * 1000).t;
+const desk = E.addBooking(s, { name: "خالد العتيبي", phone: "+966 55 123 4567", service: "botox", branch: "tag", t: deskSlot, source: "phone" });
+ok("the desk can add a booking by hand", desk.ok === true, desk.error);
+ok("a Gulf number is accepted at the desk", desk.ok && /966/.test(desk.booking.phone), desk.ok && desk.booking.phone);
+ok("the booking carries its source", desk.ok && desk.booking.source === "phone");
+ok("the sheet row carries the source too", s.sheet.find(r => r.ref === desk.booking.ref).source === "phone");
+ok("the slot closes for the bot immediately", !E.offer(s, "tag", null).includes(deskSlot) && E.slotState(s, "tag", deskSlot) === "booked");
+ok("tapping that slot in the calendar is refused", E.startAt(s, "tag", deskSlot) === false);
+const dup = E.addBooking(s, { name: "منى سامي", phone: "01001112233", service: "consult", branch: "tag", t: deskSlot, source: "phone" });
+ok("a second booking on the same slot is refused, not duplicated", dup.ok === false && dup.error === "clash");
+ok("the refusal names who already has it", dup.clash && dup.clash.name === "خالد العتيبي");
+ok("no duplicate row was written", s.sheet.filter(r => r.branch === "tag" && r.t === deskSlot).length === 1);
+const lateS = E.newState(); E.advance(lateS, 300);   // 15:30, so 12:00 has gone
+const past = E.addBooking(lateS, { name: "سارة فؤاد", phone: "01001234567", service: "consult", branch: "tag", t: lateS.slots[0].t, source: "phone" });
+ok("a slot that has started is refused at the desk", past.ok === false && past.error === "past");
+ok("a one-word name is refused at the desk", E.addBooking(s, { name: "خالد", phone: "01001234567", service: "consult", branch: "tag", t: deskSlot + 3600000, source: "phone" }).error === "name");
+ok("a short phone is refused at the desk", E.addBooking(s, { name: "خالد علي", phone: "12345", service: "consult", branch: "tag", t: deskSlot + 3600000, source: "phone" }).error === "phone");
+const rep = E.report(s, E.dayStart(s.now));
+ok("the report counts the phone booking by source", rep.perSource.phone >= 1, JSON.stringify(rep.perSource));
+
+// two people taking the same slot in the same minute: the chat re-checks at confirm
+s = E.newState();
+E.receive(s, "احجز"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "سارة فؤاد"); E.receive(s, "0100 123 4567");
+const chatSlot = s.holds[0].t;
+const stolen = E.addBooking(s, { name: "هدى رشاد", phone: "+966 50 111 2222", service: "consult", branch: "tag", t: chatSlot, source: "phone" });
+ok("a phone booking can take a slot the chat is holding", stolen.ok === true);
+const nBefore = s.bookings.length;
+E.receive(s, "تأكيد");
+ok("the chat refuses to confirm a slot taken while it held it", s.bookings.length === nBefore && /الميعاد ده اتحجز/.test(last(s)), last(s).slice(0, 60));
+ok("and it offers other times instead", s.conv.step === "slot" && s.conv.offer.length > 0);
+
 // --- structure ---
 const a1 = E.newState(), a2 = E.newState();
 ok("two fresh states are identical", JSON.stringify(a1.messages) === JSON.stringify(a2.messages) && a1.slots.length === a2.slots.length);

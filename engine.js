@@ -17,6 +17,8 @@
   const C = (typeof module !== "undefined" && typeof require === "function") ? require("./data.js") : window.CLINIC;
 
   const BR = id => C.branches.find(b => b.id === id) || C.branches[0];
+  const SRC = id => C.sources.find(x => x.id === id) || C.sources[0];
+  const srcLabel = (id, lang) => { const x = SRC(id); return lang === "en" ? x.en : x.ar; };
   const svc = (id, lang) => { const s = C.services.find(x => x.id === id) || C.services[0]; return lang === "ar" ? s.ar : s.en; };
   const svcPrice = id => (C.services.find(x => x.id === id) || C.services[0]).price;
   const priceLine = (s, lang) => "• " + (lang === "ar" ? s.ar : s.en) + " — " + nf(s.price) + (lang === "ar" ? " جنيه" : " EGP");
@@ -324,8 +326,9 @@
     rows.forEach(r => { if (!r.t && r.after) r.t = nextFree(r.branch, r.after); });
     rows.filter(r => r.t).forEach((r, i) => {
       const ref = "ORC-" + (s.seq++);
-      s.bookings.push({ ref, name: r.name, phone: r.phone, service: r.service, branch: r.branch, t: r.t, status: r.status, createdAt: r.created, reminded: false, called: true, mine: false });
-      s.sheet.push({ ref, name: r.name, phone: r.phone, service: r.service, branch: r.branch, t: r.t, status: r.status, last: i < 4 ? "حجز من الشات" : "تذكير اتبعت", updAt: 0, flash: null });
+      const source = r.source || (i === 1 ? "phone" : "whatsapp");
+      s.bookings.push({ ref, name: r.name, phone: r.phone, service: r.service, branch: r.branch, t: r.t, status: r.status, createdAt: r.created, reminded: false, called: true, mine: false, source });
+      s.sheet.push({ ref, name: r.name, phone: r.phone, service: r.service, branch: r.branch, t: r.t, status: r.status, source, last: i < 4 ? (source === "phone" ? "حجز تليفون" : "حجز من الشات") : "تذكير اتبعت", updAt: 0, flash: null });
     });
 
     const Y = C.yesterday;
@@ -392,7 +395,7 @@
   function upsertSheet(s, b, kind) {
     let row = s.sheet.find(r => r.ref === b.ref);
     if (!row) { row = { ref: b.ref, updAt: 0, flash: null }; s.sheet.push(row); }
-    row.name = b.name; row.phone = b.phone || "—"; row.service = b.service; row.branch = b.branch;
+    row.name = b.name; row.phone = b.phone || "—"; row.service = b.service; row.branch = b.branch; row.source = b.source || "whatsapp";
     row.t = b.t; row.status = b.status; row.last = kind || "حجز من الشات";
     row.updAt = s.now; row.flash = { kind: row.flash ? "upd" : "new", real: Date.now() };
   }
@@ -588,10 +591,17 @@
 
   function commit(s, h) {
     const c = s.conv, L = T[c.lang];
+    // someone else may have taken this slot while it was held: a phone booking at the desk, another patient
+    const taken = s.bookings.find(x => x.branch === h.b && x.t === h.t && x.status !== "cancelled");
+    if (taken) {
+      s.holds = s.holds.filter(x => x !== h);
+      c.step = "slot"; c.draft.t = null;
+      return askSlot(s, true);
+    }
     s.holds = s.holds.filter(x => x !== h);
     const b = {
       ref: "ORC-" + (s.seq++), name: h.name, phone: h.phone ? normPhone(h.phone) || h.phone : "", service: h.service, branch: h.b, t: h.t,
-      status: "booked", createdAt: s.now, reminded: false, called: false, mine: true, lang: c.lang,
+      status: "booked", createdAt: s.now, reminded: false, called: false, mine: true, lang: c.lang, source: "whatsapp",
       callAt: Math.min(s.now + C.callBackHours * HOUR, h.t - 45 * MIN)
     };
     s.bookings.push(b);
@@ -647,6 +657,37 @@
     s.now = target;
   }
 
+  // staff take a booking by hand (a phone call from a Gulf caller, a walk-in, anything).
+  // Same availability rule as the chat: one booking per slot, whatever its source.
+  function normPhoneLoose(p) {
+    const d = String(p || "").replace(/[^\d]/g, "");
+    if (d.length < 7 || d.length > 15) return null;
+    return d.length <= 7 ? d : d.replace(/(\d{3,4})(\d{3})(\d{2,4})$/, "$1 $2 $3");
+  }
+  function addBooking(s, input) {
+    const name = String(input.name || "").replace(/\s+/g, " ").trim();
+    const words = name.split(" ");
+    if (words.length < 2 || /\d/.test(name)) return { ok: false, error: "name" };
+    const phone = normPhoneLoose(input.phone);
+    if (!phone) return { ok: false, error: "phone" };
+    if (!C.services.some(x => x.id === input.service)) return { ok: false, error: "service" };
+    const branch = C.branches.some(x => x.id === input.branch) ? input.branch : C.branches[0].id;
+    const t = Number(input.t);
+    if (!s.slots.some(x => x.b === branch && x.t === t)) return { ok: false, error: "slot" };
+    if (isPast(s, t)) return { ok: false, error: "past" };
+    const clash = s.bookings.find(x => x.branch === branch && x.t === t && x.status !== "cancelled");
+    if (clash) return { ok: false, error: "clash", clash };
+    const src = C.sources.some(x => x.id === input.source) ? input.source : "phone";
+    const b = {
+      ref: "ORC-" + (s.seq++), name, phone, service: input.service, branch, t,
+      status: "booked", createdAt: s.now, source: src, reminded: false, called: true, mine: false, staff: true
+    };
+    s.bookings.push(b);
+    upsertSheet(s, b, src === "phone" ? "حجز تليفون" : "حجز من الاستقبال");
+    ev(s, "booking", { ref: b.ref, branch, source: src });
+    return { ok: true, booking: b };
+  }
+
   function checkIn(s, ref) {
     const b = s.bookings.find(x => x.ref === ref);
     if (!b || b.status !== "booked") return false;
@@ -672,9 +713,15 @@
     const bookings = [...seen.keys()].map(ref => ({ ref })).sort((x, y) => slotOf(x.ref) - slotOf(y.ref));
     const perBranch = {};
     [...seen.values()].forEach(br => { if (br) perBranch[br] = (perBranch[br] || 0) + 1; });
+    const perSource = {};
+    [...seen.keys()].forEach(ref => {
+      const b = s.bookings.find(x => x.ref === ref);
+      const src = b ? (b.source || "whatsapp") : "whatsapp";
+      perSource[src] = (perSource[src] || 0) + 1;
+    });
     return {
       day: a, in: count("in"), out: count("out"),
-      bookings: bookings.map(x => x.ref), perBranch,
+      bookings: bookings.map(x => x.ref), perBranch, perSource,
       attended: count("attended"), noshow: count("noshow"), cancel: count("cancel"),
       reminders: count("reminder"), callbacks: count("callback"), callsScheduled: count("call_scheduled"),
       handoffs: e.filter(x => x.type === "handoff").map(x => ({ text: x.text, why: x.why })),
@@ -695,6 +742,8 @@
       bk += " (" + r.bookings.join("، ") + ")";
       const pb = Object.keys(r.perBranch).map(k => BR(k).shortAr + " " + r.perBranch[k]).join(" · ");
       if (pb) bk += "\n   " + pb;
+      const ps = Object.keys(r.perSource).map(k => srcLabel(k, "ar") + " " + r.perSource[k]).join(" · ");
+      if (ps) bk += "\n   " + ps;
     }
     lines.push(bk);
     lines.push("مكالمات تأكيد: " + r.callbacks);
@@ -744,7 +793,7 @@
 
   const API = {
     CLINIC: C, T0, MIN, HOUR, DAY, TZ, DOW, MON, fmt, fmtDay, fmtTime, dayStart, nf, svc, svcPrice, BR,
-    statusAr, statusEn, intentAr, plan, answer, knowledge, fmtPhone, normPhone, dayWord, newState, receive, advance, checkIn, report, reportText, calls,
+    statusAr, statusEn, intentAr, SRC, srcLabel, addBooking, normPhoneLoose, plan, answer, knowledge, fmtPhone, normPhone, dayWord, newState, receive, advance, checkIn, report, reportText, calls,
     slotState, isPast, freeSlots, offer, branchLoad, detect, norm, startAt, findService, findBranch
   };
   if (typeof module !== "undefined") module.exports = API;

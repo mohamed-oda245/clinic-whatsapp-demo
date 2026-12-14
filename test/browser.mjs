@@ -61,6 +61,33 @@ for (const [w, h, tag] of [[390, 844, 'phone'], [1280, 900, 'desktop']]) {
   ok(`${tag}: the row the bot wrote is highlighted`, marked && marked !== 'rgba(0, 0, 0, 0)' && marked !== 'rgb(255, 255, 255)', marked);
   await p.screenshot({ path: `${OUT}/4-sheet-${tag}.png` });
 
+  // the desk takes a booking by phone, and the chat can no longer offer that slot
+  await p.evaluate(() => window.__demo.setView('slots'));
+  await sleep(250);
+  const deskSlot = await p.evaluate(() => Number(document.querySelector('#deskform [name="time"]').value));
+  await p.type('#deskform [name="name"]', 'خالد العتيبي');
+  await p.type('#deskform [name="phone"]', '+966 55 123 4567');
+  await p.select('#deskform [name="source"]', 'phone');
+  await p.evaluate(() => document.querySelector('#deskform .deskgo').click());
+  await sleep(400);
+  const deskTxt = await txt('#v-slots');
+  ok(`${tag}: the desk can add a phone booking`, /تم تسجيل حجز تليفون/.test(deskTxt), deskTxt.slice(-200));
+  ok(`${tag}: the new card shows its source`, /خالد/.test(deskTxt) && /تليفون/.test(deskTxt));
+  // the same slot again is refused, plainly
+  await p.type('#deskform [name="name"]', 'منى سامي');
+  await p.type('#deskform [name="phone"]', '0100 111 2233');
+  await p.evaluate(t => { document.querySelector('#deskform [name="time"]').value = String(t); }, deskSlot);
+  await p.evaluate(() => document.querySelector('#deskform .deskgo').click());
+  await sleep(400);
+  ok(`${tag}: a clashing hand-entered booking is refused in plain words`, /محجوز بالفعل/.test(await txt('#v-slots')));
+  // and the chat does not offer that slot
+  await p.evaluate(() => window.__demo.setView('chat'));
+  await sleep(200);
+  await say('احجز'); await chip('1'); await chip('1');
+  const offered = await p.evaluate(() => window.__demo.state.conv.offer.slice());
+  ok(`${tag}: the chat does not offer the slot taken at the desk`, offered.indexOf(deskSlot) < 0, JSON.stringify(offered));
+  await p.screenshot({ path: `${OUT}/6-desk-${tag}.png` });
+
   // the callback: a booking far enough out that the call lands before the visit
   await p.evaluate(() => { window.__demo.setView('report'); const r = document.querySelector('#reset'); if (r) r.click(); window.__demo.setView('chat'); });
   await sleep(250);

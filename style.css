@@ -258,3 +258,14 @@ tr.row-upd td{background:#eef6ff}
 .slot.past{background:#f4f2ee;border-color:#e6e2da;color:#a2a9ad}
 .slot.past b{color:#a2a9ad;text-decoration:line-through}
 .legend .k.past{background:#f4f2ee;border-color:#e6e2da}
+
+/* desk form */
+.desk{display:grid;grid-template-columns:1fr 1fr;gap:7px;background:#fff;border-radius:12px;padding:10px;margin:6px 0 4px}
+.frow{display:flex;flex-direction:column;gap:3px;min-width:0}
+.frow label{font-size:11px;color:#667781}
+.frow input,.frow select{font:inherit;font-size:12.5px;padding:7px 8px;border:1px solid #d6dde0;border-radius:8px;background:#fff;color:#111b21;min-width:0}
+.deskgo{grid-column:1/-1;font:inherit;font-size:13px;padding:9px;border:0;border-radius:9px;background:var(--wa);color:#fff;cursor:pointer}
+.deskmsg{font-size:12px;line-height:1.6;border-radius:9px;padding:8px 10px;margin:6px 0 0}
+.deskmsg.ok{background:#e6f7ec;color:#0f7a3d}
+.deskmsg.bad{background:#fde8e8;color:#a11}
+table.sheet td.src{font-size:10px;color:#54656f}

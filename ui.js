@@ -7,6 +7,9 @@
   let reportDay = E.dayStart(S.now);
   let slotsBranch = C.branches[0].id;
   let slotsDay = 0;
+  let deskMsg = null;      // {ok, text} shown under the desk form
+  let deskDay = 0;
+  let deskPicked = false;
   const $ = s => document.querySelector(s);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const nl = s => esc(s).replace(/\n/g, "<br>");
@@ -91,8 +94,9 @@
     const dayB = S.bookings.filter(b => b.branch === slotsBranch && E.dayStart(b.t) === slotsDay).sort((a, b) => a.t - b.t);
     html += '<h3 class="sect">حجوزات ' + esc(pill(slotsDay)) + " في " + esc(E.BR(slotsBranch).shortAr) + "</h3>";
     html += dayB.length
-      ? '<div class="booklist">' + dayB.map(b => '<div class="bk"><b>' + E.fmtTime(b.t) + "</b><span>" + esc(b.name) + " · " + esc(E.svc(b.service, "ar")) + "</span><i>" + esc(b.ref) + '</i><em class="pill ' + b.status + '">' + esc(E.statusAr(b.status)) + "</em></div>").join("") + "</div>"
+      ? '<div class="booklist">' + dayB.map(b => '<div class="bk"><b>' + E.fmtTime(b.t) + "</b><span>" + esc(b.name) + " · " + esc(E.svc(b.service, "ar")) + " · " + esc(E.srcLabel(b.source, "ar")) + "</span><i>" + esc(b.ref) + '</i><em class="pill ' + b.status + '">' + esc(E.statusAr(b.status)) + "</em></div>").join("") + "</div>"
       : '<p class="hint">مفيش حجوزات في اليوم ده لسه.</p>';
+    html += deskForm(times);
     html += "</div>";
     const el = $("#v-slots");
     el.innerHTML = html;
@@ -102,6 +106,59 @@
     el.querySelectorAll(".slot[data-t]").forEach(b => b.onclick = () => {
       if (E.startAt(S, slotsBranch, Number(b.dataset.t))) { view = "chat"; render(); }
     });
+    wireDesk();
+  }
+
+  function deskForm(times) {
+    const days = [...new Set(S.slots.filter(x => x.b === slotsBranch).map(x => E.dayStart(x.t)))].sort((a, b) => a - b);
+    const hasFree = d => S.slots.some(x => x.b === slotsBranch && E.dayStart(x.t) === d && !E.isPast(S, x.t) && E.slotState(S, slotsBranch, x.t) === "free");
+    // open on the first day that still has something free, not on a day that has already gone
+    if (days.indexOf(deskDay) < 0 || (!deskPicked && !hasFree(deskDay))) deskDay = days.find(hasFree) || days[0];
+    const dayTimes = S.slots.filter(x => x.b === slotsBranch && E.dayStart(x.t) === deskDay).map(x => x.t).sort((a, b) => a - b);
+    const firstFree = dayTimes.find(t => !E.isPast(S, t) && E.slotState(S, slotsBranch, t) === "free");
+    let h = '<h3 class="sect">تسجيل حجز بالتليفون</h3>';
+    h += '<form class="desk" id="deskform">';
+    h += '<div class="frow"><label>الاسم</label><input name="name" autocomplete="off" placeholder="الاسم الأول والعيلة"></div>';
+    h += '<div class="frow"><label>الموبايل</label><input name="phone" autocomplete="off" inputmode="tel" placeholder="+966 55 123 4567 أو 0100 123 4567"></div>';
+    h += '<div class="frow"><label>الخدمة</label><select name="service">' + C.services.map(x => '<option value="' + x.id + '">' + esc(x.ar) + "</option>").join("") + "</select></div>";
+    h += '<div class="frow"><label>اليوم</label><select name="day">' + days.map(d => '<option value="' + d + '"' + (d === deskDay ? " selected" : "") + ">" + esc(dayLabel(d)) + "</option>").join("") + "</select></div>";
+    h += '<div class="frow"><label>الميعاد</label><select name="time">' + dayTimes.map(t => {
+      const free = !E.isPast(S, t) && E.slotState(S, slotsBranch, t) === "free";
+      const b = S.bookings.find(x => x.branch === slotsBranch && x.t === t && x.status !== "cancelled");
+      const label = E.fmtTime(t) + (free ? " · فاضي" : (E.isPast(S, t) ? " · فات" : " · محجوز" + (b ? " " + b.name.split(" ")[0] : "")));
+      // a taken time can still be chosen: the desk then gets a plain refusal instead of a silent gap
+      return '<option value="' + t + '"' + (free && t === firstFree ? " selected" : "") + (E.isPast(S, t) ? " disabled" : "") + ">" + esc(label) + "</option>";
+    }).join("") + "</select></div>";
+    h += '<div class="frow"><label>المصدر</label><select name="source">' + C.sources.map(x => '<option value="' + x.id + '"' + (x.id === "phone" ? " selected" : "") + ">" + esc(x.ar) + "</option>").join("") + "</select></div>";
+    h += '<button type="submit" class="deskgo">سجّل الحجز</button>';
+    h += "</form>";
+    if (deskMsg) h += '<p class="deskmsg ' + (deskMsg.ok ? "ok" : "bad") + '">' + esc(deskMsg.text) + "</p>";
+    return h;
+  }
+
+  function wireDesk() {
+    const f = $("#deskform");
+    if (!f) return;
+    f.querySelector('[name="day"]').onchange = e => { deskDay = Number(e.target.value); deskPicked = true; render(); };
+    f.onsubmit = e => {
+      e.preventDefault();
+      const v = k => f.querySelector('[name="' + k + '"]').value;
+      const r = E.addBooking(S, { name: v("name"), phone: v("phone"), service: v("service"), branch: slotsBranch, t: Number(v("time")), source: v("source") });
+      if (r.ok) {
+        deskMsg = { ok: true, text: "تم تسجيل حجز " + E.srcLabel(r.booking.source, "ar") + " — " + r.booking.name + "، " + E.fmt(r.booking.t) + "، رقم " + r.booking.ref + ". الميعاد ده قفل على البوت." };
+      } else if (r.error === "clash") {
+        deskMsg = { ok: false, text: "الميعاد ده محجوز بالفعل لـ " + r.clash.name + " (" + E.srcLabel(r.clash.source, "ar") + "، " + r.clash.ref + "). مفيش حجز مكرر — اختار ميعاد تاني." };
+      } else if (r.error === "past") {
+        deskMsg = { ok: false, text: "الميعاد ده عدّى. اختار ميعاد جاي." };
+      } else if (r.error === "name") {
+        deskMsg = { ok: false, text: "الاسم لازم يكون الاسم الأول والعيلة." };
+      } else if (r.error === "phone") {
+        deskMsg = { ok: false, text: "رقم الموبايل مش مكتمل. اكتبه كامل، عادي لو +966 أو 01." };
+      } else {
+        deskMsg = { ok: false, text: "مش قادر أسجل الحجز. راجع الخدمة والميعاد." };
+      }
+      render();
+    };
   }
 
   // ---------- report ----------
@@ -146,13 +203,14 @@
     html += '<div class="sheethd"><span class="dot g"></span>Google Sheets — <b>عيادة أوركيد · المرضى</b></div>';
     html += '<p class="hint">الشيت زي Google Sheets بالظبط: كل صف مريض، والبوت بيقرأ منه ويكتب فيه.</p>';
     html += '<div class="sheetscroll"><table class="sheet"><thead><tr>' +
-      ["الاسم", "الموبايل", "الفرع", "الخدمة", "الميعاد", "الحجز #", "الحالة"].map(h => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>";
+      ["الاسم", "الموبايل", "الفرع", "الخدمة", "الميعاد", "الحجز #", "المصدر", "الحالة"].map(h => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>";
     rows.forEach(r => {
       const flash = r.flash && Date.now() - r.flash.real < 4000 ? " flash" : "";
       html += '<tr class="' + (r.flash ? "row-" + r.flash.kind : "") + flash + '">' +
         "<td>" + esc(r.name) + "</td><td>" + esc(r.phone) + "</td><td>" + esc(E.BR(r.branch).shortAr) + "</td>" +
         "<td>" + esc(E.svc(r.service, "ar").replace(/ \(.*\)/, "")) + "</td>" +
         '<td class="when">' + whenCell(r.t) + "</td><td>" + esc(r.ref.replace("ORC-", "")) + "</td>" +
+        '<td class="src">' + esc(E.srcLabel(r.source || "whatsapp", "ar")) + '</td>' +
         '<td><span class="pill ' + r.status + '">' + esc(E.statusAr(r.status)) + "</span></td></tr>";
     });
     html += "</tbody></table></div>";
