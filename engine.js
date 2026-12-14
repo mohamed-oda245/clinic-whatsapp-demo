@@ -21,6 +21,11 @@
   const svcPrice = id => (C.services.find(x => x.id === id) || C.services[0]).price;
   const priceLine = (s, lang) => "• " + (lang === "ar" ? s.ar : s.en) + " — " + nf(s.price) + (lang === "ar" ? " جنيه" : " EGP");
   const priceList = lang => C.services.map(s => priceLine(s, lang)).join("\n");
+  function whenText(when, from, lang) {
+    if (!when) return lang === "en" ? "shortly" : "قريب";
+    if (dayStart(when) === dayStart(from)) return (lang === "en" ? "at " : "الساعة ") + fmtTime(when);
+    return lang === "en" ? "on " + fmt(when) : "يوم " + fmt(when);
+  }
   const statusAr = s => ({ booked: "محجوز", attended: "حضر", no_show: "غياب", cancelled: "ملغي" }[s] || s);
   const statusEn = s => ({ booked: "booked", attended: "attended", no_show: "no-show", cancelled: "cancelled" }[s] || s);
 
@@ -55,7 +60,7 @@
       askName: () => "تمام. مين الاسم؟",
       askPhone: () => "وممكن رقم الموبايل؟ (اكتب تخطي لو مش عايز)",
       held: (b, t, m) => "ماسكلك " + fmt(t) + " في " + BR(b).ar + " لمدة " + m + " دقايق.\nاكتب تأكيد عشان يثبت، أو إلغاء عشان يفك.",
-      booked: b => "تم الحجز \n" + svc(b.service, "ar") + "\n" + BR(b.branch).ar + "\n" + fmt(b.t) + "\nالاسم: " + b.name + "\nرقم الحجز: " + b.ref + "\n\nاحتفظ بالرقم ده. هبعتلك تذكير قبل الميعاد بيوم وقبلها بساعتين" + (b.phone ? "، والفريق هيكلمك على " + b.phone + " بعد ساعتين يأكد معاك التفاصيل." : "، والفريق هيكلمك يأكد معاك التفاصيل."),
+      booked: b => "تم الحجز\n" + svc(b.service, "ar") + "\n" + BR(b.branch).ar + "\n" + fmt(b.t) + "\nالاسم: " + b.name + "\nرقم الحجز: " + b.ref + "\n\nاحتفظ بالرقم ده. هبعتلك تذكير قبل الميعاد بيوم وقبلها بساعتين، والفريق هيكلمك" + (b.phone ? " على " + b.phone : "") + " " + whenText(b.callAt, b.createdAt) + " يأكد معاك التفاصيل.",
       released: () => "تمام، فكيت الميعاد. تحب تشوف مواعيد تانية؟",
       expired: () => "الميعاد اللي كنت ماسكه عدّى ورجع متاح. اكتب احجز ونشوف غيره.",
       badNum: () => "اكتب رقم من الأرقام اللي فوق.",
@@ -98,7 +103,7 @@
       askName: () => "Good. What is the name?",
       askPhone: () => "And a mobile number? (type skip if you would rather not)",
       held: (b, t, m) => "I am holding " + fmt(t) + " at " + BR(b).en + " for " + m + " minutes.\nType confirm to keep it, or cancel to release it.",
-      booked: b => "Booked \n" + svc(b.service, "en") + "\n" + BR(b.branch).en + "\n" + fmt(b.t) + "\nName: " + b.name + "\nBooking reference: " + b.ref + "\n\nKeep that number. I will send a reminder a day before and two hours before" + (b.phone ? ", and the team will call you on " + b.phone + " in about two hours to confirm the details." : ", and the team will call you to confirm the details."),
+      booked: b => "Booked\n" + svc(b.service, "en") + "\n" + BR(b.branch).en + "\n" + fmt(b.t) + "\nName: " + b.name + "\nBooking reference: " + b.ref + "\n\nKeep that number. I will send a reminder a day before and two hours before, and the team will call you" + (b.phone ? " on " + b.phone : "") + " " + whenText(b.callAt, b.createdAt, "en") + " to confirm the details.",
       released: () => "Released. Want to see other times?",
       expired: () => "The slot I was holding has passed and is free again. Type book and we will find another.",
       badNum: () => "Reply with one of the numbers above.",
@@ -254,7 +259,7 @@
         ev(h, m, "in", { intent, text: "" }); ev(h, m, "out"); slot++;
       }
     });
-    for (let i = 0; i < Y.bookings; i++) ev(12 + i, 5, "booking", { ref: "ORC-" + (900 + i) });
+    for (let i = 0; i < Y.bookings; i++) ev(12 + i, 5, "booking", { ref: "ORC-" + (900 + i), branch: i % 2 ? "moh" : "tag" });
     for (let i = 0; i < Y.attended; i++) ev(14 + i, 40, "attended");
     for (let i = 0; i < Y.calls; i++) ev(13 + i, 15, "callback");
     ev(18, 20, "noshow", { ref: "ORC-905" });
@@ -309,8 +314,11 @@
     const c = s.conv;
     s.messages.push({ from: "patient", text, at: s.now });
     const franco = !isArabic(text) && /[a-z]/i.test(text) && /[237]/.test(text);
+    // a bare reference ("ORC-1001"), a number or a phone number carries no language cue:
+    // strip those first, and when nothing is left keep the language the conversation is already in.
+    const bare = text.replace(/orc[-\s]?\d{3,4}/gi, " ").replace(/[\d\s+()-]/g, " ");
     if (isArabic(text) || franco) c.lang = "ar";
-    else if (/[a-z]{2,}/i.test(text)) c.lang = "en";
+    else if (/[a-z]{2,}/i.test(bare)) c.lang = "en";
     const L = T[c.lang];
     const intent = detect(text);
     s.events.push({ at: s.now, type: "in", intent, text });
@@ -530,9 +538,15 @@
     const intents = {};
     e.filter(x => x.type === "in").forEach(x => { intents[x.intent || "unknown"] = (intents[x.intent || "unknown"] || 0) + 1; });
     const top = Object.keys(intents).filter(k => k !== "unknown" && k !== "other").map(k => ({ k, n: intents[k] })).sort((x, y) => y.n - x.n).slice(0, 3);
-    const bookings = e.filter(x => x.type === "booking");
+    // bookings taken that day, plus the appointments standing in that day's calendar,
+    // so the report and the calendar cannot disagree in front of a clinic owner
+    const seen = new Map();
+    e.filter(x => x.type === "booking").forEach(x => { if (!seen.has(x.ref)) seen.set(x.ref, x.branch); });
+    s.bookings.filter(b => dayStart(b.t) === a && b.status !== "cancelled").forEach(b => { if (!seen.has(b.ref)) seen.set(b.ref, b.branch); });
+    const slotOf = ref => { const b = s.bookings.find(x => x.ref === ref); return b ? b.t : a; };
+    const bookings = [...seen.keys()].map(ref => ({ ref })).sort((x, y) => slotOf(x.ref) - slotOf(y.ref));
     const perBranch = {};
-    bookings.forEach(x => { perBranch[x.branch] = (perBranch[x.branch] || 0) + 1; });
+    [...seen.values()].forEach(br => { if (br) perBranch[br] = (perBranch[br] || 0) + 1; });
     return {
       day: a, in: count("in"), out: count("out"),
       bookings: bookings.map(x => x.ref), perBranch,

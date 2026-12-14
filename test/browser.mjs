@@ -30,6 +30,7 @@ for (const [w, h, tag] of [[390, 844, 'phone'], [1280, 900, 'desktop']]) {
   await chip('1');
   ok(`${tag}: free slots are offered`, /أقرب مواعيد فاضية/.test(await txt('#chat')));
   await chip('1');
+  ok(`${tag}: the name step offers no patient names as chips`, (await p.$$eval('#chips .chip', l => l.length)) === 0);
   await say('سارة فؤاد');
   await say('0100 123 4567');
   ok(`${tag}: the slot is held for 10 minutes`, /ماسكلك/.test(await txt('#chat')));
@@ -54,7 +55,9 @@ for (const [w, h, tag] of [[390, 844, 'phone'], [1280, 900, 'desktop']]) {
 
   await p.evaluate(() => window.__demo.setView('sheet'));
   await sleep(200);
-  ok(`${tag}: the sheet has the patient row the bot wrote`, (await txt('#v-sheet')).includes(ref));
+  ok(`${tag}: the sheet has the patient row the bot wrote`, (await txt('#v-sheet')).includes(ref.replace('ORC-', '')));
+  const marked = await p.evaluate(() => { const tr = document.querySelector('tr.row-new'); if (!tr) return null; return getComputedStyle(tr.querySelector('td')).backgroundColor; });
+  ok(`${tag}: the row the bot wrote is highlighted`, marked && marked !== 'rgba(0, 0, 0, 0)' && marked !== 'rgb(255, 255, 255)', marked);
   await p.screenshot({ path: `${OUT}/4-sheet-${tag}.png` });
 
   // the callback: a booking far enough out that the call lands before the visit

@@ -135,19 +135,19 @@ ok("front desk can mark a patient as arrived", E.checkIn(s, seeded.ref) && s.boo
 s = E.newState();
 const yest = E.report(s, E.dayStart(s.now) - E.DAY);
 ok("yesterday's report counts 27 messages", yest.in === 27, yest.in);
-ok("yesterday's report counts 6 bookings", yest.bookings.length === 6);
+ok("yesterday's report counts the day's 8 appointments", yest.bookings.length === 8, yest.bookings.length);
 ok("yesterday's report counts 5 calls", yest.callbacks === 5);
 ok("yesterday's report counts 1 no-show", yest.noshow === 1);
 ok("yesterday's report counts 3 handoffs", yest.handoffs.length === 3);
 ok("yesterday's report names the top question", yest.top[0] && yest.top[0].k === "price");
 const today0 = E.report(s, E.dayStart(s.now));
-ok("today starts with no bookings", today0.bookings.length === 0);
+ok("today starts with the two appointments already in the calendar", today0.bookings.length === 2, today0.bookings.length);
 book(s, 4, 2, "سارة", "0100 111 0000");
 const today = E.report(s, E.dayStart(s.now));
-ok("today's report counts the new booking", today.bookings.length === 1);
-ok("the report splits bookings by branch", today.perBranch.moh === 1);
-ok("report text is a readable message", /تقرير/.test(E.reportText(s, E.dayStart(s.now))) && /حجوزات: 1/.test(E.reportText(s, E.dayStart(s.now))));
-ok("report text names the branch split", /المهندسين 1/.test(E.reportText(s, E.dayStart(s.now))));
+ok("today's report adds the new booking to the calendar's", today.bookings.length === 3, today.bookings.length);
+ok("the report splits bookings by branch", today.perBranch.moh === 2 && today.perBranch.tag === 1, JSON.stringify(today.perBranch));
+ok("report text is a readable message", /تقرير/.test(E.reportText(s, E.dayStart(s.now))) && /حجوزات: 3/.test(E.reportText(s, E.dayStart(s.now))));
+ok("report text names the branch split", /المهندسين 2/.test(E.reportText(s, E.dayStart(s.now))));
 
 // --- English and franco ---
 s = E.newState();
@@ -159,6 +159,19 @@ ok("English booking completes", /Booked/.test(last(s)) && /ORC-/.test(last(s)));
 s = E.newState();
 E.receive(s, "3ayez a7gez");
 ok("franco-arabic booking request is understood", /تحب تحجز لإيه/.test(last(s)));
+
+// --- the reviewer's five ---
+s = E.newState();
+E.receive(s, "احجز"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "سارة"); E.receive(s, "0100 123 0000"); E.receive(s, "تأكيد");
+const myRef = s.bookings[s.bookings.length - 1].ref;
+E.receive(s, myRef);
+ok("a bare reference is answered in the conversation's language", /الحجز ORC-/.test(last(s)) && !/Booking ORC-/.test(last(s)), last(s).slice(0, 40));
+ok("the confirmation gives the real call time, not 'two hours'", !/بعد ساعتين/.test(s.messages.filter(m => m.text && m.text.indexOf(myRef) >= 0)[0].text) && /الساعة 11:15 ص|الساعة 12:30 م/.test(s.messages.filter(m => m.text && m.text.indexOf(myRef) >= 0)[0].text), s.messages.filter(m => m.text && m.text.indexOf(myRef) >= 0)[0].text.slice(-80));
+E.receive(s, "I want to book");
+E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "Omar"); E.receive(s, "skip"); E.receive(s, "confirm");
+const enRef = s.bookings[s.bookings.length - 1].ref;
+E.receive(s, enRef);
+ok("a bare reference in an English conversation stays English", /Booking ORC-/.test(last(s)));
 
 // --- structure ---
 const a1 = E.newState(), a2 = E.newState();

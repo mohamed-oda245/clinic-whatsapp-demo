@@ -26,7 +26,7 @@
     if (c.step === "branch") return C.branches.map((b, i) => String(i + 1));
     if (c.step === "slot") return c.offer.map((t, i) => String(i + 1));
     if (c.step === "confirm") return ["تأكيد", "إلغاء"];
-    if (c.step === "name") return ["سارة فؤاد", "محمد علي"];
+    if (c.step === "name") return [];
     if (c.step === "phone") return ["تخطي"];
     return ["احجز", "الأسعار", "الفروع", "المواعيد", "الدكاترة"];
   }
@@ -132,23 +132,25 @@
   }
 
   // ---------- sheet ----------
+  const shortWhen = t => { const d = new Date(t + E.TZ); return d.getUTCDate() + "/" + (d.getUTCMonth() + 1) + " · " + E.fmtTime(t); };
+  const whenCell = t => { const d = new Date(t + E.TZ); return d.getUTCDate() + "/" + (d.getUTCMonth() + 1) + "<br>" + esc(E.fmtTime(t)); };
   function renderSheet() {
     const rows = S.sheet.slice().sort((a, b) => b.t - a.t);
     let html = '<div class="sheetwrap">';
     html += '<div class="sheethd"><span class="dot g"></span>Google Sheets — <b>عيادة أوركيد · المرضى</b></div>';
-    html += '<p class="hint">الشيت 8 أعمدة، اسحب الجدول لليسار تشوف باقي الأعمدة.</p>';
+    html += '<p class="hint">الشيت زي Google Sheets بالظبط: كل صف مريض، والبوت بيقرأ منه ويكتب فيه.</p>';
     html += '<div class="sheetscroll"><table class="sheet"><thead><tr>' +
-      ["الاسم", "الموبايل", "الفرع", "الخدمة", "الميعاد", "رقم الحجز", "الحالة", "آخر رسالة"].map(h => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>";
+      ["الاسم", "الموبايل", "الفرع", "الخدمة", "الميعاد", "الحجز #", "الحالة"].map(h => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>";
     rows.forEach(r => {
       const flash = r.flash && Date.now() - r.flash.real < 4000 ? " flash" : "";
       html += '<tr class="' + (r.flash ? "row-" + r.flash.kind : "") + flash + '">' +
         "<td>" + esc(r.name) + "</td><td>" + esc(r.phone) + "</td><td>" + esc(E.BR(r.branch).shortAr) + "</td>" +
-        "<td>" + esc(E.svc(r.service, "ar")) + "</td>" +
-        "<td>" + esc(E.fmtDay(r.t)) + " · " + E.fmtTime(r.t) + "</td><td>" + esc(r.ref) + "</td>" +
-        '<td><span class="pill ' + r.status + '">' + esc(E.statusAr(r.status)) + "</span></td><td>" + esc(r.last) + "</td></tr>";
+        "<td>" + esc(E.svc(r.service, "ar").replace(/ \(.*\)/, "")) + "</td>" +
+        '<td class="when">' + whenCell(r.t) + "</td><td>" + esc(r.ref.replace("ORC-", "")) + "</td>" +
+        '<td><span class="pill ' + r.status + '">' + esc(E.statusAr(r.status)) + "</span></td></tr>";
     });
     html += "</tbody></table></div>";
-    html += '<p class="hint">ده الشيت اللي البوت بيقرأ منه بيانات المريض وبيكتب فيه كل حجز وغياب ومكالمة. نفس الشكل في Google Sheets أو Excel.</p></div>';
+    html += '<p class="hint"><b class="mark">الصف الأصفر</b> = صف البوت لسه كاتبه. ده الشيت اللي البوت بيقرأ منه بيانات المريض وبيكتب فيه كل حجز وغياب ومكالمة، وبنفس الشكل في Google Sheets أو Excel.</p></div>';
     $("#v-sheet").innerHTML = html;
   }
 
@@ -160,6 +162,7 @@
     if (view === "slots") renderSlots();
     if (view === "report") renderReport();
     if (view === "sheet") renderSheet();
+    document.querySelector(".phone").classList.toggle("wide", view === "sheet");
   }
   document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { view = b.dataset.v; render(); });
   $("#composer").addEventListener("submit", e => { e.preventDefault(); const v = $("#txt").value; $("#txt").value = ""; send(v); });
