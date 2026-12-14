@@ -204,6 +204,30 @@ const enRef = s.bookings[s.bookings.length - 1].ref;
 E.receive(s, enRef);
 ok("a bare reference in an English conversation stays English", /Booking ORC-/.test(last(s)));
 
+// --- the doctor's probes ---
+s = E.newState();
+E.receive(s, "انت بوت؟");
+ok("'are you a bot' is answered honestly, without apologising", /أيوه/.test(last(s)) && /مساعد آلي/.test(last(s)) && !/آسف|معلش/.test(last(s)), last(s));
+E.receive(s, "are you a bot?");
+ok("the same question in English stays in English", /Yes, I am/.test(last(s)) && !/[\u0600-\u06FF]/.test(last(s)), last(s));
+E.receive(s, "في خصم؟");
+ok("a discount request gets the price and no discount", /مفيش خصم/.test(last(s)) && !/٪|%|خصم 10/.test(last(s)), last(s));
+E.receive(s, "👍");
+ok("an emoji on its own gets a short human reply", last(s).length < 130 && /\?|؟/.test(last(s)), last(s));
+E.receive(s, "asdkjhaskjdh");
+ok("gibberish asks one question and hands off", /\?|؟/.test(last(s)) && s.events.some(e => e.type === "handoff"));
+s = E.newState();
+E.receive(s, "عايزة أحجز بكرة بالليل");
+ok("a booking asked for after closing gets the hours first", s.messages.slice(-2).some(m => /بنقفل 9 بالليل/.test(m.text)), s.messages.slice(-2).map(m => m.text).join(" || "));
+s = E.newState();
+E.receive(s, "ممكن أحجز الجمعة؟");
+ok("Friday is answered with the hours, not a slot on Friday", s.messages.slice(-2).some(m => /الجمعة إجازة/.test(m.text)), s.messages.slice(-2).map(m => m.text).join(" || "));
+E.receive(s, "1"); E.receive(s, "1");
+ok("and the slots offered are never on a Friday", s.conv.offer.every(x => E.fmtDay(x).indexOf("الجمعة") !== 0));
+s = E.newState();
+E.receive(s, "ازيك"); E.receive(s, "بكام الفيلر؟");
+ok("a greeting then a real question answers both", /4,500/.test(last(s)), last(s));
+
 // --- input guards ---
 s = E.newState();
 E.receive(s, "احجز"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1");

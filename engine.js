@@ -51,6 +51,10 @@
       greetBack: () => ["الحمد لله بخير، شكرًا إنك سألت. إنت عامل إيه؟", "أنا تمام، ربنا يخليك. إنت أخبارك إيه؟", "بخير والحمد لله. إنت عامل إيه النهاردة؟"],
       greetAsk: () => ["أقدر أقولك الأسعار أو المواعيد، أو أحجزلك ميعاد في الفرع اللي يناسبك.", "تحب أعرفك بالأسعار، ولا أحجزلك ميعاد على طول؟", "قولي تحب تعرف إيه: الأسعار، المواعيد، الفروع، ولا تحجز ميعاد؟"],
       social: () => ["تمام، ربنا يخليك. تحب أساعدك في حاجة؟", "الحمد لله. قولي بس محتاج إيه وأنا معاك.", "كويس. تحب نبدأ بحاجة معينة؟"],
+      emoji: () => ["وصلتني. تحب أساعدك في إيه؟ أقدر أقولك الأسعار أو أحجزلك ميعاد.", "تمام. تحب أساعدك في إيه؟"],
+      isBot: () => "أيوه، أنا مساعد آلي للعيادة. شغلتي الأسعار والمواعيد والحجز، ولو احتجت حد من الفريق بوصلك بيه على طول.",
+      discount: () => "مفيش خصم على الأسعار، هي ثابتة زي ما هي، واللي بيحدد السعر النهائي هو الكشف. تحب أحجزلك كشف؟",
+      closed: () => "إحنا بنقفل 9 بالليل، والجمعة إجازة. هوريك أقرب مواعيد فاضية.",
       unclear: () => [
         "مش متأكد إني فهمت قصدك بالظبط، ومش هخمّن. تقصد حاجة عن الأسعار والمواعيد، ولا سؤال طبي تحب حد من الفريق يرد عليه؟",
         "وصلتني رسالتك. عايز أجاوبك صح، فمش هخمّن: تقصد الأسعار والمواعيد، ولا حاجة تخص حالة معينة؟"
@@ -103,6 +107,10 @@
       greetBack: () => ["All good here, thanks for asking. How are you doing?", "I am well, thank you. How is your day going?"],
       greetAsk: () => ["I can give you prices or hours, or book you a slot at either branch.", "Shall I tell you the prices, or book you an appointment?", "Tell me what you need: prices, hours, branches, or a booking."],
       social: () => ["Good to hear. What can I help you with?", "Thanks. Tell me what you need and I am on it."],
+      emoji: () => ["Got it. What can I help you with? I can give you prices or book you a slot.", "Noted. Tell me what you need and I am on it."],
+      isBot: () => "Yes, I am the clinic's automated assistant. I handle prices, hours and bookings, and I can put you through to the team whenever you need a person.",
+      discount: () => "There is no discount on the prices; they are fixed, and the consultation sets the final price. Shall I book you one?",
+      closed: () => "We close at 9 pm and we are shut on Friday. I will show you the nearest free slots.",
       unclear: () => [
         "I would rather not guess at that. Is it about prices and appointments, or a medical question for the team?",
         "I have got your message. To answer it properly rather than guess: is it about prices and hours, or about a specific case?"
@@ -222,6 +230,8 @@
     offer: ["عرض", "عروض", "خصم", "discount", "offer", "package", "باكدج"],
     thanks: ["شكرا", "متشكر", "تسلم", "thanks", "thank you"],
     social: ["الحمد لله", "تمام", "كويس", "ربنا يخليك", "fine", "good thanks", "not bad"],
+    isbot: ["بوت", "روبوت", "bot", "robot", "برنامج", "ماشين", "انت مين", "مين انت", "are you real", "human or"],
+    discount: ["خصم", "تخفيض", "تخفض", "ارخص", "أرخص", "نفس السعر", "اوفر", "discount", "cheaper", "lower the price", "best price"],
     greet: ["مرحبا", "السلام عليكم", "اهلا", "هاي", "هلو", "صباح", "مساء", "ازيك", "hello", "hi", "hey", "good morning", "good evening"],
     yes: ["تاكيد", "اكد", "موافق", "ايوه", "نعم", "ماشي", "confirm", "yes", "ok", "okay", "sure"],
     no: ["الغاء", "لا", "مش عايز", "cancel", "no", "nope"],
@@ -247,6 +257,8 @@
     const t = norm(raw);
     const hit = k => hasAny(t, K[k]);
     if (hit("medical")) return "medical";
+    if (hit("isbot")) return "isbot";
+    if (hit("discount")) return "discount";
     if (hit("complaint")) return "complaint";
     if (hit("human")) return "human";
     if (hit("cancelPolicy")) return "cancelPolicy";
@@ -403,6 +415,12 @@
 
     const num = /^\d{1,2}$/.test(text) ? Number(text) : null;
 
+    // an emoji on its own, or a sticker-style message: answer like a person, no guessing
+    if (!/[a-z\u0600-\u06FF\d]/i.test(text)) {
+      s.events[s.events.length - 1].intent = "social";
+      return bot(s, pick(L.emoji(), s));
+    }
+
     if (c.step === "service" && num && num >= 1 && num <= C.services.length) {
       c.draft.service = C.services[num - 1].id;
       return nextAfterService(s);
@@ -467,6 +485,8 @@
         return bot(s, b ? L.lookup(b) : L.notFound());
       }
       case "medical": handoff(s, text.slice(0, 80), "medical"); return bot(s, L.medical());
+      case "isbot": return bot(s, L.isBot());
+      case "discount": return bot(s, L.discount());
       case "complaint": handoff(s, text.slice(0, 80), "complaint"); return bot(s, L.complaint());
       case "human": handoff(s, text.slice(0, 80), "asked for a person"); return bot(s, L.human());
       case "cancel": {
@@ -480,6 +500,7 @@
         c.step = "service"; c.draft = {}; c.offer = [];
         const day = dayWord(text);
         if (day !== null) c.draft.day = day;
+        if (/بالليل|بعد التسعة|بعد 9|الفجر|at night|after 9|friday|الجمعه|الجمعة/.test(norm(text))) bot(s, L.closed());
         const svcHit = findService(text), brHit = findBranch(text);
         if (svcHit) { c.draft.service = svcHit; }
         if (brHit) { c.draft.branch = brHit; }
