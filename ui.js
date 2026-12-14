@@ -69,7 +69,7 @@
     const pill = d => d === E.dayStart(S.now) ? "النهاردة" : (d === E.dayStart(S.now) + E.DAY ? "غدًا" : E.fmtDay(d).replace(" " + new Date(d + E.TZ).getUTCFullYear(), ""));
     let html = '<div class="pad">';
     html += '<div class="seg br">' + C.branches.map(b => '<button type="button" data-br="' + b.id + '" class="' + (slotsBranch === b.id ? "on" : "") + '">' + esc(b.ar) + "</button>").join("") + "</div>";
-    html += '<div class="clock"><div><span class="muted">وقت الديمو</span><b>' + E.fmt(S.now) + "</b></div>" +
+    html += '<div class="clock"><div><span class="muted">وقت الديمو</span><b>' + E.fmtTime(S.now) + '</b><span class="d">' + E.fmtDay(S.now) + "</span></div>" +
       '<div class="clock-btns"><button type="button" data-adv="15">+15 د</button><button type="button" data-adv="60">+ساعة</button><button type="button" data-adv="1440">+يوم</button></div></div>';
     html += '<div class="daypills">' + days.map(d => '<button type="button" data-day="' + d + '" class="' + (d === slotsDay ? "on" : "") + '">' + esc(pill(d)) + "</button>").join("") + "</div>";
     html += '<p class="hint">' + free + " ميعاد فاضي · " + (times.length - free) + " محجوز أو ماسك. دوس على أي ميعاد فاضي عشان تحجزه من الشات.</p>";
@@ -83,6 +83,11 @@
     });
     html += "</div>";
     html += '<div class="legend"><span class="k free"></span>فاضي <span class="k held"></span>ماسك <span class="k booked"></span>محجوز <span class="k attended"></span>حضر <span class="k no_show"></span>غياب</div>';
+    const dayB = S.bookings.filter(b => b.branch === slotsBranch && E.dayStart(b.t) === slotsDay).sort((a, b) => a.t - b.t);
+    html += '<h3 class="sect">حجوزات ' + esc(pill(slotsDay)) + " في " + esc(E.BR(slotsBranch).shortAr) + "</h3>";
+    html += dayB.length
+      ? '<div class="booklist">' + dayB.map(b => '<div class="bk"><b>' + E.fmtTime(b.t) + "</b><span>" + esc(b.name) + " · " + esc(E.svc(b.service, "ar")) + "</span><i>" + esc(b.ref) + '</i><em class="pill ' + b.status + '">' + esc(E.statusAr(b.status)) + "</em></div>").join("") + "</div>"
+      : '<p class="hint">مفيش حجوزات في اليوم ده لسه.</p>';
     html += "</div>";
     const el = $("#v-slots");
     el.innerHTML = html;
@@ -130,7 +135,8 @@
     const rows = S.sheet.slice().sort((a, b) => b.t - a.t);
     let html = '<div class="sheetwrap">';
     html += '<div class="sheethd"><span class="dot g"></span>Google Sheets — <b>عيادة أوركيد · المرضى</b></div>';
-    html += '<table class="sheet"><thead><tr>' +
+    html += '<p class="hint">الشيت 8 أعمدة، اسحب الجدول لليسار تشوف باقي الأعمدة.</p>';
+    html += '<div class="sheetscroll"><table class="sheet"><thead><tr>' +
       ["الاسم", "الموبايل", "الفرع", "الخدمة", "الميعاد", "رقم الحجز", "الحالة", "آخر رسالة"].map(h => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>";
     rows.forEach(r => {
       const flash = r.flash && Date.now() - r.flash.real < 4000 ? " flash" : "";
@@ -140,7 +146,7 @@
         "<td>" + esc(E.fmtDay(r.t)) + " · " + E.fmtTime(r.t) + "</td><td>" + esc(r.ref) + "</td>" +
         '<td><span class="pill ' + r.status + '">' + esc(E.statusAr(r.status)) + "</span></td><td>" + esc(r.last) + "</td></tr>";
     });
-    html += "</tbody></table>";
+    html += "</tbody></table></div>";
     html += '<p class="hint">ده الشيت اللي البوت بيقرأ منه بيانات المريض وبيكتب فيه كل حجز وغياب ومكالمة. نفس الشكل في Google Sheets أو Excel.</p></div>';
     $("#v-sheet").innerHTML = html;
   }

@@ -57,10 +57,18 @@ for (const [w, h, tag] of [[390, 844, 'phone'], [1280, 900, 'desktop']]) {
   ok(`${tag}: the sheet has the patient row the bot wrote`, (await txt('#v-sheet')).includes(ref));
   await p.screenshot({ path: `${OUT}/4-sheet-${tag}.png` });
 
-  // the callback, four hours on
-  await p.evaluate(() => { window.__demo.setView('chat'); window.__demo.advance(150); });
+  // the callback: a booking far enough out that the call lands before the visit
+  await p.evaluate(() => { window.__demo.setView('chat'); document.querySelector('#reset').click(); });
+  await sleep(250);
+  await say('احجز'); await chip('2'); await chip('1');
+  await p.evaluate(() => { const c = [...document.querySelectorAll('#chips .chip')]; c[c.length - 1].click(); });
+  await sleep(600);
+  await say('سارة فؤاد'); await say('0100 123 4567'); await chip('تأكيد');
+  ok(`${tag}: the second booking is confirmed`, /تم الحجز/.test(await txt('#chat')));
+  await p.evaluate(() => window.__demo.advance(150));
   await sleep(300);
   ok(`${tag}: the callback appears in the chat as a call entry`, /مكالمة/.test(await txt('#chat')));
+  ok(`${tag}: no no-show on a booking two hours after the call`, !/افتقدناك/.test(await txt('#chat')));
   await p.screenshot({ path: `${OUT}/5-callback-${tag}.png` });
 
   ok(`${tag}: nothing left the page`, net.length === 0, net.join(','));
