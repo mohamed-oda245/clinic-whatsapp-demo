@@ -1,0 +1,175 @@
+// node test/check.js — drives the real engine, no browser needed.
+const E = require("../engine.js");
+const C = require("../data.js");
+let n = 0, fail = 0;
+const ok = (name, cond, detail) => { n++; if (!cond) fail++; console.log((cond ? "PASS " : "FAIL ") + name + (cond || detail === undefined ? "" : "  -> " + detail)); };
+const last = s => { const m = [...s.messages].reverse().find(x => x.from === "bot" && x.kind !== "call"); return m ? m.text : ""; };
+const book = (s, svcNum, brNum, name, phone) => {
+  E.receive(s, "احجز"); E.receive(s, String(svcNum)); E.receive(s, String(brNum));
+  E.receive(s, "1"); E.receive(s, name); E.receive(s, phone || "0100 555 0000"); E.receive(s, "تأكيد");
+  return s.bookings[s.bookings.length - 1];
+};
+
+// --- answers ---
+let s = E.newState();
+E.receive(s, "السلام عليكم");
+ok("greeting answered", /أهلًا/.test(last(s)));
+E.receive(s, "الأسعار كام؟");
+ok("prices list all five services", C.services.every(x => last(s).includes(x.ar)), last(s));
+E.receive(s, "بكام البوتوكس؟");
+ok("a single service price is answered alone", /3,500/.test(last(s)) && !/فيلر/.test(last(s)));
+E.receive(s, "بتفتحوا امتى؟");
+ok("hours answered", /12 الظهر/.test(last(s)) && /الجمعة/.test(last(s)));
+E.receive(s, "عندكم فروع فين؟");
+ok("branches answered with both addresses", /التجمع الخامس/.test(last(s)) && /المهندسين/.test(last(s)));
+E.receive(s, "فرع المهندسين عنوانه ايه؟");
+ok("a single branch address is answered alone", /جامعة الدول/.test(last(s)) && !/التسعين/.test(last(s)));
+E.receive(s, "مين الدكاترة؟");
+ok("doctors answered with their branches", /د\. هالة/.test(last(s)) && /د\. كريم/.test(last(s)));
+E.receive(s, "عندكم تامين؟");
+ok("insurance answered", /تأمين/.test(last(s)));
+E.receive(s, "في عروض؟");
+ok("offers answered", /مفيش عروض/.test(last(s)));
+E.receive(s, "بتقبلوا فيزا؟");
+ok("payment answered", /فيزا/.test(last(s)));
+E.receive(s, "في باركينج؟");
+ok("parking answered", /باركينج|جراج/i.test(last(s)));
+
+// --- never a dead end ---
+s = E.newState();
+E.receive(s, "هو الجو بكره عامل ايه؟");
+ok("off-topic message still gets an answer", last(s).length > 40);
+ok("off-topic message is handed to a person", s.events.some(e => e.type === "handoff"));
+ok("bot never says it does not know", !/مش عارف|معرفش|I don't know|I do not know/i.test(last(s)));
+E.receive(s, "عندي وجع شديد بعد البوتوكس");
+ok("medical question gets no advice", /طبي/.test(last(s)) && /الدكتور/.test(last(s)));
+ok("medical question is handed to a person", s.events.filter(e => e.type === "handoff" && e.why === "medical").length === 1);
+E.receive(s, "مش راضي عن الخدمة");
+ok("complaint logged as a handoff", s.events.some(e => e.type === "handoff" && e.why === "complaint"));
+E.receive(s, "عايز أكلم حد");
+ok("a person is offered when asked", s.events.some(e => e.type === "handoff" && e.why === "asked for a person"));
+
+// --- booking: service, branch, slot, name, phone, confirm ---
+s = E.newState();
+E.receive(s, "احجز");
+ok("booking asks which service", /تحب تحجز لإيه/.test(last(s)));
+E.receive(s, "2");
+ok("after the service it asks which branch", /في أنهي فرع/.test(last(s)) && /التجمع/.test(last(s)));
+E.receive(s, "1");
+ok("free slots are offered for that branch", /فرع التجمع الخامس/.test(last(s)) && s.conv.offer.length >= 3);
+const offeredTag = s.conv.offer.slice();
+ok("offered slots belong to the chosen branch", offeredTag.every(t => E.slotState(s, "tag", t) === "free"));
+E.receive(s, "1");
+ok("slot chosen, asks for the name", /مين الاسم/.test(last(s)));
+E.receive(s, "سارة فؤاد");
+ok("name taken, asks for the phone", /رقم الموبايل/.test(last(s)));
+E.receive(s, "0100 123 4567");
+ok("hold placed for 10 minutes", s.holds.length === 1 && /ماسكلك/.test(last(s)));
+ok("held slot is no longer free", E.slotState(s, "tag", offeredTag[0]) === "held");
+E.receive(s, "تأكيد");
+const b = s.bookings[s.bookings.length - 1];
+ok("booking confirmed with a reference", /تم الحجز/.test(last(s)) && /^ORC-\d{4}$/.test(b.ref), b && b.ref);
+ok("the reference is repeated in the message", last(s).includes(b.ref));
+ok("the booking is on the chosen branch", b.branch === "tag");
+ok("the message promises the callback", /هيكلمك/.test(last(s)));
+ok("a callback is scheduled off the booking", b.callAt === Math.min(b.createdAt + 2 * E.HOUR, b.t - 45 * 60 * 1000) && !b.called);
+ok("booking row written to the sheet", s.sheet.some(r => r.ref === b.ref && r.status === "booked" && r.branch === "tag"));
+ok("slot now reads booked", E.slotState(s, "tag", b.t) === "booked");
+ok("booking event logged for the report", s.events.some(e => e.type === "booking" && e.ref === b.ref));
+
+// --- the callback: two hours after the booking, and always before the visit ---
+const late = s.bookings.find(x => x.ref === b.ref);
+ok("the callback is set two hours out, or 45 minutes before the visit if that is sooner",
+  late.callAt === Math.min(late.createdAt + 2 * E.HOUR, late.t - 45 * 60 * 1000), late.callAt);
+E.advance(s, 30);
+ok("no call in the first half hour", !s.bookings.find(x => x.ref === b.ref).called);
+E.advance(s, 30);
+ok("the callback happens at the scheduled time", s.bookings.find(x => x.ref === b.ref).called === true);
+ok("the call shows in the chat", s.messages.some(m => m.kind === "call"));
+ok("the call is counted in the report", E.report(s, E.dayStart(s.now)).callbacks >= 1);
+ok("the call is listed for the clinic", E.calls(s).some(c => c.ref === b.ref && c.done));
+
+// --- lookup, cancel, reschedule ---
+E.receive(s, "أشوف حجزي " + b.ref);
+ok("reference lookup returns the booking", last(s).includes(b.ref) && /الحالة/.test(last(s)));
+E.receive(s, "الغي " + b.ref);
+ok("cancel frees the slot", E.slotState(s, "tag", b.t) === "free" && /تم إلغاء/.test(last(s)));
+ok("cancel updates the sheet row", s.sheet.find(r => r.ref === b.ref).status === "cancelled");
+
+// --- booking straight from a named service and branch ---
+s = E.newState();
+E.receive(s, "عايزة بوتوكس في المهندسين");
+ok("service and branch named in one message skip both questions", /أقرب مواعيد فاضية في فرع المهندسين/.test(last(s)), last(s));
+ok("offered slots are the named branch", s.conv.offer.every(t => E.slotState(s, "moh", t) === "free"));
+
+// --- hold expiry ---
+s = E.newState();
+E.receive(s, "احجز"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "محمد علي"); E.receive(s, "0100 999 8888");
+const held = s.holds[0].t;
+E.advance(s, 9);
+ok("hold survives 9 minutes", s.holds.length === 1);
+E.advance(s, 2);
+ok("hold expires after 10 minutes and the slot is free", s.holds.length === 0 && E.slotState(s, "tag", held) === "free");
+ok("the patient is told the hold expired", /رجع متاح/.test(last(s)));
+const nBook = s.bookings.filter(x => x.mine).length;
+E.receive(s, "تأكيد");
+ok("confirming after expiry does not book", s.bookings.filter(x => x.mine).length === nBook);
+
+// --- clock, reminders, no-show ---
+s = E.newState();
+E.receive(s, "احجز"); E.receive(s, "3"); E.receive(s, "2"); E.receive(s, "1"); E.receive(s, "نادية حسن"); E.receive(s, "تخطي"); E.receive(s, "تأكيد");
+const mine = s.bookings.find(x => x.mine);
+ok("phone can be skipped", !!mine && mine.phone === "");
+ok("a skipped phone still schedules the callback", !!mine.callAt);
+E.advance(s, 60 * 24);
+ok("a reminder is queued a day before", s.outbox.length >= 1);
+E.advance(s, 60 * 26);
+ok("the booking that never arrived becomes a no-show", s.bookings.find(x => x.ref === mine.ref).status === "no_show");
+ok("the no-show updates the sheet", s.sheet.find(r => r.ref === mine.ref).status === "no_show");
+
+s = E.newState();
+const seeded = s.bookings.find(x => x.status === "booked");
+ok("front desk can mark a patient as arrived", E.checkIn(s, seeded.ref) && s.bookings.find(x => x.ref === seeded.ref).status === "attended");
+
+// --- report ---
+s = E.newState();
+const yest = E.report(s, E.dayStart(s.now) - E.DAY);
+ok("yesterday's report counts 27 messages", yest.in === 27, yest.in);
+ok("yesterday's report counts 6 bookings", yest.bookings.length === 6);
+ok("yesterday's report counts 5 calls", yest.callbacks === 5);
+ok("yesterday's report counts 1 no-show", yest.noshow === 1);
+ok("yesterday's report counts 3 handoffs", yest.handoffs.length === 3);
+ok("yesterday's report names the top question", yest.top[0] && yest.top[0].k === "price");
+const today0 = E.report(s, E.dayStart(s.now));
+ok("today starts with no bookings", today0.bookings.length === 0);
+book(s, 4, 2, "سارة", "0100 111 0000");
+const today = E.report(s, E.dayStart(s.now));
+ok("today's report counts the new booking", today.bookings.length === 1);
+ok("the report splits bookings by branch", today.perBranch.moh === 1);
+ok("report text is a readable message", /تقرير/.test(E.reportText(s, E.dayStart(s.now))) && /حجوزات: 1/.test(E.reportText(s, E.dayStart(s.now))));
+ok("report text names the branch split", /المهندسين 1/.test(E.reportText(s, E.dayStart(s.now))));
+
+// --- English and franco ---
+s = E.newState();
+E.receive(s, "hi, how much is botox?");
+ok("English is answered in English", /3,500 EGP/.test(last(s)) && !/[\u0600-\u06FF]/.test(last(s)));
+E.receive(s, "I want to book");
+E.receive(s, "2"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "Omar"); E.receive(s, "skip"); E.receive(s, "confirm");
+ok("English booking completes", /Booked/.test(last(s)) && /ORC-/.test(last(s)));
+s = E.newState();
+E.receive(s, "3ayez a7gez");
+ok("franco-arabic booking request is understood", /تحب تحجز لإيه/.test(last(s)));
+
+// --- structure ---
+const a1 = E.newState(), a2 = E.newState();
+ok("two fresh states are identical", JSON.stringify(a1.messages) === JSON.stringify(a2.messages) && a1.slots.length === a2.slots.length);
+ok("no Friday slots are offered", a1.slots.every(x => E.fmtDay(x.t).indexOf("الجمعة") !== 0));
+ok("every slot carries a branch", a1.slots.every(x => x.b === "tag" || x.b === "moh"));
+ok("engine holds no network code", !/fetch\(|XMLHttpRequest|WebSocket/.test(require("fs").readFileSync(__dirname + "/../engine.js", "utf8")));
+ok("no AI or vendor name anywhere in the demo files", (() => {
+  const fs = require("fs");
+  return ["index.html", "ui.js", "engine.js", "data.js"].every(f => !/openai|gpt|claude|llm|artificial intelligence|\bAI\b/i.test(fs.readFileSync(__dirname + "/../" + f, "utf8")));
+})());
+
+console.log("\n" + (fail ? fail + " FAILED of " + n : "ALL " + n + " CHECKS PASS"));
+process.exit(fail ? 1 : 0);

@@ -1,0 +1,586 @@
+// engine.js - the demo's brain: replies, booking per branch, slots, callbacks, clock, daily report.
+// No DOM and no network in here, so test/check.js can drive it directly.
+(function () {
+  const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR, TZ = 2 * HOUR;
+  // Monday 14 Dec 2026, 10:30 in Cairo. The demo clock starts here.
+  const T0 = Date.UTC(2026, 11, 14, 8, 30);
+
+  const DOW = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+  const MON = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+  const at = ms => new Date(ms + TZ);
+  const dayStart = ms => Math.floor((ms + TZ) / DAY) * DAY - TZ;
+  const fmtDay = ms => { const x = at(ms); return DOW[x.getUTCDay()] + " " + x.getUTCDate() + " " + MON[x.getUTCMonth()]; };
+  const fmtTime = ms => { const x = at(ms); const h = x.getUTCHours(), m = x.getUTCMinutes(); return (h % 12 || 12) + ":" + String(m).padStart(2, "0") + " " + (h < 12 ? "ص" : "م"); };
+  const fmt = ms => fmtDay(ms) + " · " + fmtTime(ms);
+  const nf = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+  const C = (typeof module !== "undefined" && typeof require === "function") ? require("./data.js") : window.CLINIC;
+
+  const BR = id => C.branches.find(b => b.id === id) || C.branches[0];
+  const svc = (id, lang) => { const s = C.services.find(x => x.id === id) || C.services[0]; return lang === "ar" ? s.ar : s.en; };
+  const svcPrice = id => (C.services.find(x => x.id === id) || C.services[0]).price;
+  const priceLine = (s, lang) => "• " + (lang === "ar" ? s.ar : s.en) + " — " + nf(s.price) + (lang === "ar" ? " جنيه" : " EGP");
+  const priceList = lang => C.services.map(s => priceLine(s, lang)).join("\n");
+  const statusAr = s => ({ booked: "محجوز", attended: "حضر", no_show: "غياب", cancelled: "ملغي" }[s] || s);
+  const statusEn = s => ({ booked: "booked", attended: "attended", no_show: "no-show", cancelled: "cancelled" }[s] || s);
+
+  // ---------- text bank ----------
+  const T = {
+    ar: {
+      greet: () => "أهلًا بيك في " + C.nameAr + "\nأنا مساعد العيادة. أقدر أقولك الأسعار والمواعيد والفروع والدكاترة، وأحجزلك ميعاد في الفرع اللي يناسبك.\nتحب نبدأ بإيه؟",
+      prices: () => "الأسعار (أرقام تجريبية للديمو):\n" + priceList("ar") + "\nالسعر النهائي بيتحدد في الكشف.",
+      priceOne: id => svc(id, "ar") + ": " + nf(svcPrice(id)) + " جنيه (سعر تجريبي). السعر النهائي بيتحدد في الكشف.",
+      hours: () => C.hoursAr + " الفروع الاتنين بنفس المواعيد.",
+      branches: () => "عندنا فرعين:\n" + C.branches.map((b, i) => (i + 1) + ". " + b.ar + " — " + b.addressAr + "\n   " + b.landmarkAr + "\n   " + b.maps).join("\n"),
+      branchOne: id => { const b = BR(id); return b.ar + ":\n" + b.addressAr + "\n" + b.landmarkAr + "\n" + b.maps + "\nالمواعيد: " + C.hoursShortAr + "\nتليفون: " + b.phone; },
+      doctors: () => "الدكاترة:\n" + C.doctors.map(d => "• " + d.ar + " — " + d.specAr + " (" + BR(d.branch).shortAr + "، " + d.daysAr + ")").join("\n"),
+      services: () => "الخدمات:\n" + priceList("ar"),
+      insurance: () => C.faq.insuranceAr,
+      pay: () => C.faq.payAr,
+      park: () => C.faq.parkAr,
+      cancelPolicy: () => C.faq.cancelAr,
+      walkin: () => C.faq.walkInAr,
+      child: () => C.faq.childAr,
+      wait: () => C.faq.waitAr,
+      offer: () => C.faq.offerAr,
+      medical: () => "السؤال ده طبي، ومش هرد عليه من غير الدكتور. سجلته وبعته للفريق، وحد هيكلمك على نفس الرقم.\nلو في ألم شديد أو تورم أو نزيف: اتصل بالعيادة على " + C.phone + " فورًا.",
+      human: () => "تمام، بعت للفريق إنك عايز تكلم حد. حد هيرد عليك على نفس الرقم ده.\nلو مستعجل: " + C.phone + ".",
+      complaint: () => "آسف إن ده حصل. سجلت الشكوى ورفعتها للمدير، وحد هيكلمك النهاردة.",
+      thanks: () => "العفو، تحت أمرك في أي وقت.",
+      fallback: () => "مش هخمّن في حاجة مش متأكد منها. سجلت رسالتك وبعتها للفريق يرد عليك، وفي نفس الوقت أقدر أساعدك في: الأسعار، المواعيد، الفروع، الدكاترة، أو حجز ميعاد.\nتحب نبدأ بإيه؟",
+      askService: () => "تحب تحجز لإيه؟\n" + C.services.map((s, i) => (i + 1) + ". " + s.ar + " — " + nf(s.price) + " جنيه").join("\n") + "\nاكتب الرقم.",
+      askBranch: () => "في أنهي فرع؟\n" + C.branches.map((b, i) => (i + 1) + ". " + b.ar + " — " + b.shortAr).join("\n") + "\nاكتب 1 أو 2.",
+      askSlot: (b, l) => "أقرب مواعيد فاضية في " + BR(b).ar + ":\n" + l.map((t, i) => (i + 1) + ". " + fmt(t)).join("\n") + "\nاكتب رقم الميعاد اللي يناسبك.",
+      noSlots: b => "مفيش مواعيد فاضية في " + BR(b).ar + " قدامي دلوقتي. سجلت طلبك والفريق هيكلمك يظبطلك ميعاد.",
+      askName: () => "تمام. مين الاسم؟",
+      askPhone: () => "وممكن رقم الموبايل؟ (اكتب تخطي لو مش عايز)",
+      held: (b, t, m) => "ماسكلك " + fmt(t) + " في " + BR(b).ar + " لمدة " + m + " دقايق.\nاكتب تأكيد عشان يثبت، أو إلغاء عشان يفك.",
+      booked: b => "تم الحجز \n" + svc(b.service, "ar") + "\n" + BR(b.branch).ar + "\n" + fmt(b.t) + "\nالاسم: " + b.name + "\nرقم الحجز: " + b.ref + "\n\nاحتفظ بالرقم ده. هبعتلك تذكير قبل الميعاد بيوم وقبلها بساعتين" + (b.phone ? "، والفريق هيكلمك على " + b.phone + " بعد ساعتين يأكد معاك التفاصيل." : "، والفريق هيكلمك يأكد معاك التفاصيل."),
+      released: () => "تمام، فكيت الميعاد. تحب تشوف مواعيد تانية؟",
+      expired: () => "الميعاد اللي كنت ماسكه عدّى ورجع متاح. اكتب احجز ونشوف غيره.",
+      badNum: () => "اكتب رقم من الأرقام اللي فوق.",
+      lookup: b => "الحجز " + b.ref + ":\n" + svc(b.service, "ar") + "\n" + BR(b.branch).ar + "\n" + fmt(b.t) + "\nالاسم: " + b.name + "\nالحالة: " + statusAr(b.status),
+      notFound: () => "مفيش حجز بالرقم ده عندي. راجع الرقم أو اكتب احجز.",
+      cancelled: ref => "تم إلغاء الحجز " + ref + ". الميعاد رجع متاح.",
+      remind: b => "تذكير من " + C.nameAr + ": ميعادك " + fmt(b.t) + " في " + BR(b.branch).ar + " (" + svc(b.service, "ar") + ").\nاكتب 1 للتأكيد أو 2 للإلغاء.",
+      noshowMsg: () => "افتقدناك النهاردة. تحب نحجزلك ميعاد تاني؟",
+      confirmedRem: () => "تمام، أكدنا الميعاد. مستنيينك ",
+      bookingCancelledRem: () => "تم إلغاء الميعاد. الميعاد رجع متاح لغيرك.",
+      askRef: () => "اكتب رقم الحجز (زي ORC-1001) وأنا أشوفه.",
+      callLog: b => "مكالمة من العيادة · " + fmtTime(b.callAt)
+    },
+    en: {
+      greet: () => "Hello, this is " + C.nameEn + "\nI can give you prices, hours, our branches and doctors, and book you a slot at either branch.\nWhat do you need?",
+      prices: () => "Prices (sample figures for the demo):\n" + priceList("en") + "\nThe final price is set at the consultation.",
+      priceOne: id => svc(id, "en") + ": " + nf(svcPrice(id)) + " EGP (sample price). The final price is set at the consultation.",
+      hours: () => "Saturday to Thursday, 12 noon to 9 pm. Both branches keep the same hours.",
+      branches: () => "We have two branches:\n" + C.branches.map((b, i) => (i + 1) + ". " + b.en + " — " + b.addressAr + "\n   " + b.maps).join("\n"),
+      branchOne: id => { const b = BR(id); return b.en + ":\n" + b.addressAr + "\n" + b.landmarkAr + "\n" + b.maps + "\nHours: 12 noon – 9 pm, Sat–Thu\nPhone: " + b.phone; },
+      doctors: () => "Our doctors:\n" + C.doctors.map(d => "• " + d.en + " — " + d.specEn + " (" + BR(d.branch).en + ")").join("\n"),
+      services: () => "Services:\n" + priceList("en"),
+      insurance: () => "We have no insurance contracts at the moment. Payment is cash, card or wallet.",
+      pay: () => "Cash, Visa/Mastercard or wallet. Three-month instalments on anything above 5,000 EGP, arranged at the consultation.",
+      park: () => "Parking is in the building garage; the first two hours are on the clinic.",
+      cancelPolicy: () => "You can cancel or move a booking free of charge up to 6 hours before it. After that it counts as a consultation.",
+      walkin: () => "Walk-ins are seen when there is a gap, but booking saves you the wait.",
+      child: () => "The clinic sees adults from 18; younger cases are referred to a paediatric clinic.",
+      wait: () => "We run on appointment time; the usual wait in the clinic is under 10 minutes.",
+      offer: () => "There are no offers at the moment. Prices are fixed and the consultation sets the final price.",
+      medical: () => "That is a medical question, so I will not answer it without the doctor. I have logged it for the team and someone will call you on this number.\nIf there is severe pain, swelling or bleeding, call the clinic on " + C.phone + " now.",
+      human: () => "Done, I have told the team you want a person. Someone will reply on this number.\nIn a hurry: " + C.phone + ".",
+      complaint: () => "I am sorry that happened. I have logged the complaint and passed it to the manager; someone will call you today.",
+      thanks: () => "You are welcome, any time.",
+      fallback: () => "I will not guess at something I am not sure about. I have logged your message for the team to answer, and meanwhile I can help with prices, hours, branches, the doctors, or a booking.\nWhere shall we start?",
+      askService: () => "What is the visit for?\n" + C.services.map((s, i) => (i + 1) + ". " + s.en + " — " + nf(s.price) + " EGP").join("\n") + "\nReply with the number.",
+      askBranch: () => "Which branch?\n" + C.branches.map((b, i) => (i + 1) + ". " + b.en).join("\n") + "\nReply 1 or 2.",
+      askSlot: (b, l) => "The nearest free slots at " + BR(b).en + ":\n" + l.map((t, i) => (i + 1) + ". " + fmt(t)).join("\n") + "\nReply with the number you want.",
+      noSlots: b => "I have no free slots at " + BR(b).en + " in front of me right now. I have logged the request and the team will call you to arrange one.",
+      askName: () => "Good. What is the name?",
+      askPhone: () => "And a mobile number? (type skip if you would rather not)",
+      held: (b, t, m) => "I am holding " + fmt(t) + " at " + BR(b).en + " for " + m + " minutes.\nType confirm to keep it, or cancel to release it.",
+      booked: b => "Booked \n" + svc(b.service, "en") + "\n" + BR(b.branch).en + "\n" + fmt(b.t) + "\nName: " + b.name + "\nBooking reference: " + b.ref + "\n\nKeep that number. I will send a reminder a day before and two hours before" + (b.phone ? ", and the team will call you on " + b.phone + " in about two hours to confirm the details." : ", and the team will call you to confirm the details."),
+      released: () => "Released. Want to see other times?",
+      expired: () => "The slot I was holding has passed and is free again. Type book and we will find another.",
+      badNum: () => "Reply with one of the numbers above.",
+      lookup: b => "Booking " + b.ref + ":\n" + svc(b.service, "en") + "\n" + BR(b.branch).en + "\n" + fmt(b.t) + "\nName: " + b.name + "\nStatus: " + statusEn(b.status),
+      notFound: () => "I have no booking with that reference. Check it, or type book.",
+      cancelled: ref => "Booking " + ref + " is cancelled. The slot is free again.",
+      remind: b => "Reminder from " + C.nameEn + ": your appointment is " + fmt(b.t) + " at " + BR(b.branch).en + " (" + svc(b.service, "en") + ").\nReply 1 to confirm or 2 to cancel.",
+      noshowMsg: () => "We missed you today. Shall I book you another time?",
+      confirmedRem: () => "Confirmed. See you ",
+      bookingCancelledRem: () => "Cancelled. The slot is free for someone else.",
+      askRef: () => "Send the booking reference (like ORC-1001) and I will look it up.",
+      callLog: b => "Call from the clinic · " + fmtTime(b.callAt)
+    }
+  };
+
+  // ---------- matching ----------
+  const norm = t => String(t || "").toLowerCase()
+    .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+    .replace(/[\u064B-\u0652\u0640]/g, "")
+    .replace(/[\u060C\u061B\u061F\u066A-\u066D\u06D4]/g, " ")
+    .replace(/[^\w\u0600-\u06FF]+/g, " ")
+    .replace(/\s+/g, " ").trim();
+  const isArabic = t => /[\u0600-\u06FF]/.test(t);
+  // Arabic attaches "ال" and the prepositions و/ب/ل/ف to the front of a word, so a plain
+  // substring test matches "الم" (pain) inside "المهندسين". Compare whole tokens instead.
+  const strip = w => {
+    if (w.length > 4 && w.slice(0, 2) === "ال") return w.slice(2);
+    if (w.length > 3 && "وبلف".indexOf(w[0]) >= 0) return w.slice(1);
+    return w;
+  };
+  const tokens = t => { const a = String(t).split(" "); return { raw: a, bare: a.map(strip) }; };
+  const wordHit = (tk, w) => {
+    if (w.indexOf(" ") >= 0) return (" " + tk.raw.join(" ") + " ").indexOf(w) >= 0;
+    const ws = strip(w);
+    return tk.raw.indexOf(w) >= 0 || tk.bare.indexOf(ws) >= 0 || (ws.length >= 5 && tk.bare.join(" ").indexOf(ws) >= 0);
+  };
+  const hasAny = (t, words) => { const tk = tokens(t); return words.some(w => wordHit(tk, w)); };
+  const RE_REF = /orc[-\s]?(\d{3,4})/i;
+
+  const K = {
+    medical: ["الم", "وجع", "بتوجعني", "ورم", "تورم", "نزيف", "حامل", "حمل", "مضاعف", "التهاب", "حساسيه", "اثار", "ندبه", "نتيجه", "نتيجة", "pain", "hurt", "swell", "bleed", "pregnan", "side effect", "infection", "complication", "allerg"],
+    human: ["اكلم حد", "موظف", "بني ادم", "مسؤول", "مدير", "حد يرد", "human", "real person", "manager", "staff", "agent", "someone"],
+    complaint: ["شكوى", "شاكي", "مش راضي", "زعلان", "وحش", "اتأخرتوا", "استنيت", "complaint", "unhappy", "rude", "waited"],
+    cancel: ["الغاء", "الغي", "الغى", "مش هقدر اجي", "مش جاي", "cancel"],
+    resched: ["تاجيل", "اجل", "غير الميعاد", "اغير الميعاد", "ميعاد تاني", "reschedule", "move my"],
+    lookup: ["رقم الحجز", "حجزي", "حجزى", "my booking", "reference", "المرجع"],
+    book: ["احجز", "اححز", "حجز", "موعد", "ميعاد", "معاد", "book", "appointment", "reserve", "a7gez", "a7gz", "7agz", "ahgez"],
+    price: ["بكام", "كام", "سعر", "اسعار", "تكلفه", "ثمن", "price", "cost", "how much", "fees", "kam", "sa3r", "se3r"],
+    hours: ["مواعيد العمل", "بتفتحوا", "بتقفلوا", "امتي تفتحوا", "ساعات العمل", "open", "hours", "closing", "close", "when do you", "مفتوح"],
+    address: ["فين", "عنوان", "مكان", "مكانكم", "فرع", "فروع", "لوكيشن", "address", "where", "location", "directions", "feen", "3enwan", "branch"],
+    doctors: ["دكتور", "دكتوره", "دكاتره", "الطبيب", "مين بيعمل", "doctor", "dr ", "who does", "specialist"],
+    services: ["خدمات", "بتعملوا ايه", "ايه الخدمات", "services", "what do you offer", "treatments"],
+    insurance: ["تامين", "insurance"],
+    pay: ["فيزا", "كاش", "تقسيط", "محفظه", "فودافون", "instal", "visa", "cash", "pay", "card"],
+    park: ["باركينج", "باركنج", "اركن", "parking", "park"],
+    cancelPolicy: ["سياسه الالغاء", "رسوم", "cancel policy", "cancellation fee"],
+    walkin: ["بدون ميعاد", "من غير ميعاد", "walk in", "walk-in"],
+    child: ["اطفال", "طفل", "عيل", "child", "kids"],
+    wait: ["انتظار", "هستني", "wait", "delay"],
+    offer: ["عرض", "عروض", "خصم", "discount", "offer", "package", "باكدج"],
+    thanks: ["شكرا", "متشكر", "تسلم", "thanks", "thank you"],
+    greet: ["مرحبا", "السلام عليكم", "اهلا", "هاي", "هلو", "صباح", "مساء", "ازيك", "hello", "hi", "hey", "good morning", "good evening"],
+    yes: ["تاكيد", "اكد", "موافق", "ايوه", "نعم", "ماشي", "confirm", "yes", "ok", "okay", "sure"],
+    no: ["الغاء", "لا", "مش عايز", "cancel", "no", "nope"],
+    skip: ["تخطي", "تخطى", "skip"]
+  };
+
+  function findService(raw) {
+    const tk = tokens(norm(raw));
+    const hit = C.services.find(s => {
+      const words = (norm(s.ar) + " " + norm(s.en)).split(" ").filter(w => w.length >= 4 || w === "كشف");
+      return words.some(w => wordHit(tk, w));
+    });
+    return hit ? hit.id : null;
+  }
+  function findBranch(raw) {
+    const t = norm(raw);
+    if (hasAny(t, ["مهندسين", "mohandessin", "mohandeseen", "جامعه الدول", "دقي", "جيزه", "giza"])) return "moh";
+    if (hasAny(t, ["تجمع", "تجميع", "tagamoa", "teseen", "تسعين", "قاهره الجديده", "new cairo", "خامس"])) return "tag";
+    return null;
+  }
+
+  function detect(raw) {
+    const t = norm(raw);
+    const hit = k => hasAny(t, K[k]);
+    if (hit("medical")) return "medical";
+    if (hit("complaint")) return "complaint";
+    if (hit("human")) return "human";
+    if (hit("cancelPolicy")) return "cancelPolicy";
+    if (hit("resched")) return "resched";
+    if (hit("cancel")) return "cancel";
+    if (RE_REF.test(raw) || hit("lookup")) return "lookup";
+    if (hit("book")) return "book";
+    if (hit("price")) return "price";
+    if (hit("hours")) return "hours";
+    if (hit("address")) return "address";
+    if (hit("doctors")) return "doctors";
+    if (hit("insurance")) return "insurance";
+    if (hit("pay")) return "pay";
+    if (hit("park")) return "park";
+    if (hit("walkin")) return "walkin";
+    if (hit("child")) return "child";
+    if (hit("wait")) return "wait";
+    if (hit("offer")) return "offer";
+    if (hit("services")) return "services";
+    if (hit("thanks")) return "thanks";
+    if (hit("greet")) return "greet";
+    if (findService(raw)) return "services";
+    return "unknown";
+  }
+
+  // ---------- state ----------
+  function newState() {
+    const s = {
+      now: T0, slots: [], holds: [], bookings: [], messages: [], events: [],
+      outbox: [], sheet: [],
+      conv: { step: "idle", draft: {}, lang: "ar", lastRef: null, offer: [], offerBranch: null },
+      seq: 1001, today: dayStart(T0)
+    };
+    C.branches.forEach(b => {
+      for (let d = 0; d < 6; d++) {
+        const day = s.today + d * DAY;
+        if (at(day).getUTCDay() === 5) continue; // Friday closed
+        for (let h = C.openFromHour; h < C.openToHour; h++) s.slots.push({ b: b.id, t: day + h * HOUR });
+      }
+    });
+    seed(s);
+    return s;
+  }
+
+  function seed(s) {
+    const y = s.today - DAY;
+    const rows = [
+      { name: "سارة فؤاد", phone: "0100 111 2233", service: "consult", branch: "tag", t: s.today + 13 * HOUR, status: "booked", created: y + 15 * HOUR },
+      { name: "منى سامي", phone: "0111 222 3344", service: "botox", branch: "moh", t: s.today + 16 * HOUR, status: "booked", created: y + 16 * HOUR },
+      { name: "أحمد زكي", phone: "0122 333 4455", service: "laser", branch: "tag", t: s.today + DAY + 12 * HOUR, status: "booked", created: y + 17 * HOUR },
+      { name: "هدى رشاد", phone: "0100 444 5566", service: "hydra", branch: "moh", t: s.today + DAY + 18 * HOUR, status: "booked", created: y + 18 * HOUR },
+      { name: "نادية حسن", phone: "0111 555 6677", service: "filler", branch: "tag", t: y + 14 * HOUR, status: "attended", created: y - DAY + 20 * HOUR },
+      { name: "رانيا مجدي", phone: "0128 666 7788", service: "consult", branch: "moh", t: y + 17 * HOUR, status: "no_show", created: y - DAY + 21 * HOUR }
+    ];
+    rows.forEach((r, i) => {
+      const ref = "ORC-" + (s.seq++);
+      s.bookings.push({ ref, name: r.name, phone: r.phone, service: r.service, branch: r.branch, t: r.t, status: r.status, createdAt: r.created, reminded: false, called: true, mine: false });
+      s.sheet.push({ ref, name: r.name, phone: r.phone, service: r.service, branch: r.branch, t: r.t, status: r.status, last: i < 4 ? "حجز من الشات" : "تذكير اتبعت", updAt: 0, flash: null });
+    });
+
+    const Y = C.yesterday;
+    const ev = (h, m, type, extra) => s.events.push(Object.assign({ at: y + h * HOUR + m * MIN, type }, extra || {}));
+    let slot = 0;
+    Object.keys(Y.intents).forEach(intent => {
+      for (let n = 0; n < Y.intents[intent]; n++) {
+        const h = 12 + ((slot * 7) % 9), m = (slot * 13) % 60;
+        ev(h, m, "in", { intent, text: "" }); ev(h, m, "out"); slot++;
+      }
+    });
+    for (let i = 0; i < Y.bookings; i++) ev(12 + i, 5, "booking", { ref: "ORC-" + (900 + i) });
+    for (let i = 0; i < Y.attended; i++) ev(14 + i, 40, "attended");
+    for (let i = 0; i < Y.calls; i++) ev(13 + i, 15, "callback");
+    ev(18, 20, "noshow", { ref: "ORC-905" });
+    ev(13, 10, "cancel", { ref: "ORC-903" });
+    Y.handoffTexts.forEach((txt, i) => ev(15 + i, 25, "handoff", { text: txt }));
+    ev(21, 0, "report");
+
+    const say = (from, text, m, kind) => s.messages.push({ from, text, at: T0 - (28 - m) * MIN, kind });
+    say("bot", T.ar.greet(), 0);
+    say("patient", "الأسعار عندكم كام؟", 3);
+    say("bot", T.ar.prices(), 4);
+    say("patient", "وعندكم فروع فين؟", 8);
+    say("bot", T.ar.branches(), 9);
+    [0, 1].forEach(i => { s.events.push({ at: T0 - (25 - i * 3) * MIN, type: "in", intent: i ? "address" : "price", text: "" }); s.events.push({ at: T0 - (24 - i * 3) * MIN, type: "out" }); });
+  }
+
+  const slotState = (s, b, t) => {
+    const bk = s.bookings.find(x => x.branch === b && x.t === t && x.status !== "cancelled");
+    if (bk) return bk.status;
+    if (s.holds.some(h => h.b === b && h.t === t)) return "held";
+    return "free";
+  };
+  const freeSlots = (s, b) => s.slots.filter(x => x.b === b && x.t >= s.now + 45 * MIN && slotState(s, b, x.t) === "free").map(x => x.t);
+  function offer(s, b) {
+    const out = [], per = {};
+    for (const t of freeSlots(s, b)) {
+      const d = Math.floor(t / DAY);
+      per[d] = (per[d] || 0) + 1;
+      if (per[d] <= 2) out.push(t);
+      if (out.length >= 6) break;
+    }
+    return out;
+  }
+  const branchLoad = s => C.branches.map(b => ({ b: b.id, free: freeSlots(s, b.id).length, booked: s.bookings.filter(x => x.branch === b.id && x.status === "booked").length }));
+
+  // ---------- writing ----------
+  function bot(s, text, kind) { s.messages.push({ from: "bot", text, at: s.now, kind }); s.events.push({ at: s.now, type: "out" }); }
+  function ev(s, type, extra) { s.events.push(Object.assign({ at: s.now, type }, extra || {})); }
+  function handoff(s, text, why) { s.events.push({ at: s.now, type: "handoff", text, why }); }
+  function upsertSheet(s, b, kind) {
+    let row = s.sheet.find(r => r.ref === b.ref);
+    if (!row) { row = { ref: b.ref, updAt: 0, flash: null }; s.sheet.push(row); }
+    row.name = b.name; row.phone = b.phone || "—"; row.service = b.service; row.branch = b.branch;
+    row.t = b.t; row.status = b.status; row.last = kind || "حجز من الشات";
+    row.updAt = s.now; row.flash = { kind: row.flash ? "upd" : "new", real: Date.now() };
+  }
+
+  // ---------- conversation ----------
+  function receive(s, raw) {
+    const text = String(raw == null ? "" : raw).trim();
+    if (!text) return;
+    const c = s.conv;
+    s.messages.push({ from: "patient", text, at: s.now });
+    const franco = !isArabic(text) && /[a-z]/i.test(text) && /[237]/.test(text);
+    if (isArabic(text) || franco) c.lang = "ar";
+    else if (/[a-z]{2,}/i.test(text)) c.lang = "en";
+    const L = T[c.lang];
+    const intent = detect(text);
+    s.events.push({ at: s.now, type: "in", intent, text });
+
+    const num = /^\d{1,2}$/.test(text) ? Number(text) : null;
+
+    if (c.step === "service" && num && num >= 1 && num <= C.services.length) {
+      c.draft.service = C.services[num - 1].id;
+      return nextAfterService(s);
+    }
+    if (c.step === "branch" && num && num >= 1 && num <= C.branches.length) {
+      c.draft.branch = C.branches[num - 1].id;
+      return askSlot(s);
+    }
+    if (c.step === "slot" && num) {
+      const t = c.offer[num - 1];
+      if (!t) return bot(s, L.badNum());
+      if (slotState(s, c.offerBranch, t) !== "free") return askSlot(s, true);
+      c.draft.t = t; c.step = "name";
+      return bot(s, L.askName());
+    }
+    if (c.step === "confirm") {
+      const yes = hasAny(norm(text), K.yes) || /^(1|y|yes|تاكيد)$/.test(norm(text));
+      const no = hasAny(norm(text), K.no) || /^(2|n|no|الغاء)$/.test(norm(text));
+      const h = s.holds.find(x => x.t === c.draft.t && x.b === c.draft.branch);
+      if (!h) { c.step = "idle"; c.draft = {}; return bot(s, L.expired()); }
+      if (no && !yes) {
+        s.holds = s.holds.filter(x => x !== h); c.step = "idle"; c.draft = {};
+        return bot(s, L.released());
+      }
+      if (yes) return commit(s, h);
+      return bot(s, L.held(h.b, h.t, C.holdMinutes));
+    }
+    if (c.step === "name") {
+      if (text.length < 2 || text.length > 40 || /^\d+$/.test(text)) return bot(s, L.askName());
+      c.draft.name = text; c.step = "phone";
+      return bot(s, L.askPhone());
+    }
+    if (c.step === "phone") {
+      const skip = hasAny(norm(text), K.skip);
+      const digits = text.replace(/[^\d]/g, "");
+      if (!skip && !(digits.length >= 10 && digits.length <= 13)) return bot(s, L.askPhone());
+      c.draft.phone = skip ? "" : text;
+      const b = c.draft.branch, t = c.draft.t;
+      if (slotState(s, b, t) !== "free") { c.step = "slot"; return askSlot(s, true); }
+      const h = { b, t, name: c.draft.name, phone: c.draft.phone, service: c.draft.service, until: s.now + C.holdMinutes * MIN };
+      s.holds.push(h); c.step = "confirm"; ev(s, "hold", { t, b });
+      return bot(s, L.held(b, t, C.holdMinutes));
+    }
+
+    const mine = s.bookings.filter(x => x.mine && x.status === "booked" && x.reminded).sort((a, b) => a.t - b.t)[0];
+    if (c.step === "idle" && mine && /^(1|2)$/.test(text.trim())) {
+      if (text.trim() === "1") { mine.confirmed = true; return bot(s, L.confirmedRem()); }
+      mine.status = "cancelled"; upsertSheet(s, mine, "إلغاء من التذكير");
+      ev(s, "cancel", { ref: mine.ref }); return bot(s, L.bookingCancelledRem());
+    }
+
+    switch (intent) {
+      case "lookup": {
+        const m = String(raw).match(RE_REF);
+        const b = m ? s.bookings.find(x => x.ref.toUpperCase() === ("ORC-" + m[1])) : (c.lastRef ? s.bookings.find(x => x.ref === c.lastRef) : null);
+        return bot(s, b ? L.lookup(b) : L.notFound());
+      }
+      case "medical": handoff(s, text.slice(0, 80), "medical"); return bot(s, L.medical());
+      case "complaint": handoff(s, text.slice(0, 80), "complaint"); return bot(s, L.complaint());
+      case "human": handoff(s, text.slice(0, 80), "asked for a person"); return bot(s, L.human());
+      case "cancel": {
+        const m = String(raw).match(RE_REF);
+        const b = m ? s.bookings.find(x => x.ref.toUpperCase() === ("ORC-" + m[1])) : (c.lastRef ? s.bookings.find(x => x.ref === c.lastRef && x.status === "booked") : null);
+        if (!b) { c.step = "idle"; return bot(s, L.askRef()); }
+        b.status = "cancelled"; upsertSheet(s, b, "إلغاء"); ev(s, "cancel", { ref: b.ref });
+        return bot(s, L.cancelled(b.ref));
+      }
+      case "resched": case "book": {
+        c.step = "service"; c.draft = {}; c.offer = [];
+        const svcHit = findService(text), brHit = findBranch(text);
+        if (svcHit) { c.draft.service = svcHit; }
+        if (brHit) { c.draft.branch = brHit; }
+        if (c.draft.service) return nextAfterService(s);
+        return bot(s, L.askService());
+      }
+      case "price": {
+        const id = findService(text);
+        return bot(s, id ? L.priceOne(id) : L.prices());
+      }
+      case "hours": return bot(s, L.hours());
+      case "address": {
+        const brHit = findBranch(text);
+        if (brHit) return bot(s, L.branchOne(brHit));
+        return bot(s, L.branches());
+      }
+      case "doctors": return bot(s, L.doctors());
+      case "services": {
+        const id = findService(text);
+        const wants = hasAny(norm(text), ["عايز", "عايزه", "عاوز", "عاوزه", "محتاج", "محتاجه", "حابه", "نفسي", "want", "need"]);
+        if (id && wants) {
+          c.step = "service"; c.draft = { service: id }; c.offer = [];
+          const br = findBranch(text);
+          if (br) c.draft.branch = br;
+          return nextAfterService(s);
+        }
+        return bot(s, L.services());
+      }
+      case "insurance": return bot(s, L.insurance());
+      case "pay": return bot(s, L.pay());
+      case "park": return bot(s, L.park());
+      case "cancelPolicy": return bot(s, L.cancelPolicy());
+      case "walkin": return bot(s, L.walkin());
+      case "child": return bot(s, L.child());
+      case "wait": return bot(s, L.wait());
+      case "offer": return bot(s, L.offer());
+      case "thanks": return bot(s, L.thanks());
+      case "greet": return bot(s, L.greet());
+      default:
+        handoff(s, text.slice(0, 80), "no answer in the answer list");
+        return bot(s, L.fallback());
+    }
+  }
+
+  function nextAfterService(s) {
+    const c = s.conv, L = T[c.lang];
+    if (c.draft.branch) return askSlot(s);
+    c.step = "branch";
+    return bot(s, L.askBranch());
+  }
+
+  function askSlot(s, again) {
+    const c = s.conv, L = T[c.lang], b = c.draft.branch || C.branches[0].id;
+    const list = offer(s, b);
+    if (!list.length) { c.step = "idle"; handoff(s, "no free slots at " + b, "no slots"); return bot(s, L.noSlots(b)); }
+    c.offer = list; c.offerBranch = b; c.step = "slot";
+    const lead = again ? (c.lang === "ar" ? "الميعاد ده اتحجز في اللحظة دي. " : "That one was taken just now. ") : "";
+    return bot(s, lead + L.askSlot(b, list));
+  }
+
+  // booking started by tapping a free slot in the clinic's calendar
+  function startAt(s, b, t) {
+    if (slotState(s, b, t) !== "free") return false;
+    const c = s.conv;
+    c.step = "service"; c.draft = { branch: b, t }; c.offer = []; c.offerBranch = b;
+    bot(s, T[c.lang].askService());
+    return true;
+  }
+
+  function commit(s, h) {
+    const c = s.conv, L = T[c.lang];
+    s.holds = s.holds.filter(x => x !== h);
+    const b = {
+      ref: "ORC-" + (s.seq++), name: h.name, phone: h.phone, service: h.service, branch: h.b, t: h.t,
+      status: "booked", createdAt: s.now, reminded: false, called: false, mine: true, lang: c.lang,
+      callAt: Math.min(s.now + C.callBackHours * HOUR, h.t - 45 * MIN)
+    };
+    s.bookings.push(b);
+    upsertSheet(s, b, "حجز من الشات");
+    ev(s, "booking", { ref: b.ref, branch: b.branch });
+    ev(s, "call_scheduled", { ref: b.ref, at: b.callAt });
+    c.step = "idle"; c.draft = {}; c.lastRef = b.ref; c.offer = [];
+    return bot(s, L.booked(b));
+  }
+
+  // ---------- clock ----------
+  function advance(s, minutes) {
+    const target = s.now + minutes * MIN;
+    for (;;) {
+      const cand = [];
+      s.holds.forEach(h => cand.push({ at: h.until, k: "hold", h }));
+      s.bookings.filter(b => b.status === "booked").forEach(b => {
+        if (!b.r24) cand.push({ at: b.t - 24 * HOUR, k: "r24", b });
+        if (!b.r2) cand.push({ at: b.t - 2 * HOUR, k: "r2", b });
+        if (b.callAt && !b.called) cand.push({ at: b.callAt, k: "call", b });
+        cand.push({ at: b.t + C.graceMinutes * MIN, k: "ns", b });
+      });
+      const next = cand.filter(e => e.at > s.now && e.at <= target).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      s.now = next.at;
+      if (next.k === "hold") {
+        s.holds = s.holds.filter(x => x !== next.h);
+        ev(s, "hold_expired", { t: next.h.t });
+        if (s.conv.step === "confirm" && s.conv.draft.t === next.h.t) { s.conv.step = "idle"; s.conv.draft = {}; bot(s, T[s.conv.lang].expired()); }
+      } else if (next.k === "r24" || next.k === "r2") {
+        const b = next.b;
+        if (next.k === "r24") b.r24 = true; else b.r2 = true;
+        if (b.status !== "booked") continue;
+        b.reminded = true;
+        ev(s, "reminder", { ref: b.ref, kind: next.k });
+        s.outbox.push({ at: s.now, ref: b.ref, text: T[b.lang || "ar"].remind(b) });
+        if (b.mine) bot(s, T[b.lang || "ar"].remind(b));
+      } else if (next.k === "call") {
+        const b = next.b;
+        b.called = true;
+        ev(s, "callback", { ref: b.ref, branch: b.branch });
+        if (b.mine) bot(s, T[b.lang || "ar"].callLog(b), "call");
+      } else if (next.k === "ns") {
+        const b = next.b;
+        if (b.status !== "booked") continue;
+        b.status = "no_show"; upsertSheet(s, b, "غياب");
+        ev(s, "noshow", { ref: b.ref });
+        if (b.mine) bot(s, T[b.lang || "ar"].noshowMsg());
+      }
+    }
+    s.now = target;
+  }
+
+  function checkIn(s, ref) {
+    const b = s.bookings.find(x => x.ref === ref);
+    if (!b || b.status !== "booked") return false;
+    b.status = "attended"; upsertSheet(s, b, "حضر");
+    ev(s, "attended", { ref });
+    return true;
+  }
+
+  // ---------- report ----------
+  function report(s, day) {
+    const a = dayStart(day), z = a + DAY;
+    const e = s.events.filter(x => x.at >= a && x.at < z);
+    const count = t => e.filter(x => x.type === t).length;
+    const intents = {};
+    e.filter(x => x.type === "in").forEach(x => { intents[x.intent || "unknown"] = (intents[x.intent || "unknown"] || 0) + 1; });
+    const top = Object.keys(intents).filter(k => k !== "unknown" && k !== "other").map(k => ({ k, n: intents[k] })).sort((x, y) => y.n - x.n).slice(0, 3);
+    const bookings = e.filter(x => x.type === "booking");
+    const perBranch = {};
+    bookings.forEach(x => { perBranch[x.branch] = (perBranch[x.branch] || 0) + 1; });
+    return {
+      day: a, in: count("in"), out: count("out"),
+      bookings: bookings.map(x => x.ref), perBranch,
+      attended: count("attended"), noshow: count("noshow"), cancel: count("cancel"),
+      reminders: count("reminder"), callbacks: count("callback"), callsScheduled: count("call_scheduled"),
+      handoffs: e.filter(x => x.type === "handoff").map(x => ({ text: x.text, why: x.why })),
+      top, intents
+    };
+  }
+
+  const intentAr = { price: "الأسعار", hours: "المواعيد", book: "حجز", address: "العنوان والفروع", medical: "أسئلة طبية", doctors: "الدكاترة", other: "أسئلة تانية", unknown: "أسئلة تانية", cancel: "إلغاء", lookup: "استعلام عن حجز", pay: "الدفع", insurance: "التأمين", greet: "ترحيب", thanks: "شكر", services: "الخدمات", park: "الباركينج", wait: "الانتظار", complaint: "شكاوى", human: "طلب موظف", child: "الأطفال", walkin: "بدون ميعاد", resched: "تأجيل", offer: "عروض", cancelPolicy: "سياسة الإلغاء" };
+
+  function reportText(s, day) {
+    const r = report(s, day);
+    const lines = [];
+    lines.push("تقرير " + fmtDay(day) + " — " + C.nameAr);
+    lines.push("");
+    lines.push("رسايل اترد عليها: " + r.in);
+    let bk = "حجوزات: " + r.bookings.length;
+    if (r.bookings.length) {
+      bk += " (" + r.bookings.join("، ") + ")";
+      const pb = Object.keys(r.perBranch).map(k => BR(k).shortAr + " " + r.perBranch[k]).join(" · ");
+      if (pb) bk += "\n   " + pb;
+    }
+    lines.push(bk);
+    lines.push("مكالمات تأكيد: " + r.callbacks);
+    lines.push("حضروا: " + r.attended);
+    lines.push("غياب: " + r.noshow);
+    lines.push("إلغاء: " + r.cancel);
+    lines.push("اتحوّل لموظف: " + r.handoffs.length);
+    if (r.handoffs.length) r.handoffs.slice(0, 3).forEach(h => lines.push("   • " + h.text));
+    if (r.top.length) { lines.push(""); lines.push("أكتر الأسئلة: " + r.top.map(t => (intentAr[t.k] || t.k) + " (" + t.n + ")").join("، ")); }
+    return lines.join("\n");
+  }
+
+  function calls(s) {
+    return s.bookings
+      .filter(b => b.callAt && b.mine !== null && b.status !== "cancelled")
+      .filter(b => b.called || b.callAt > s.now - DAY)
+      .map(b => ({ ref: b.ref, name: b.name, phone: b.phone || "—", branch: b.branch, at: b.callAt, done: !!b.called, status: b.status }))
+      .sort((x, y) => x.at - y.at);
+  }
+
+  const API = {
+    CLINIC: C, T0, MIN, HOUR, DAY, TZ, DOW, MON, fmt, fmtDay, fmtTime, dayStart, nf, svc, svcPrice, BR,
+    statusAr, statusEn, intentAr, newState, receive, advance, checkIn, report, reportText, calls,
+    slotState, freeSlots, offer, branchLoad, detect, norm, startAt, findService, findBranch
+  };
+  if (typeof module !== "undefined") module.exports = API;
+  if (typeof window !== "undefined") window.Engine = API;
+})();

@@ -1,0 +1,162 @@
+// ui.js - draws the phone. State lives in Engine; this file only renders and routes taps.
+(function () {
+  const E = window.Engine, C = window.CLINIC;
+  let S = E.newState();
+  let view = "chat";
+  let typing = false;
+  let reportDay = E.dayStart(S.now);
+  let slotsBranch = C.branches[0].id;
+  let slotsDay = 0;
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const nl = s => esc(s).replace(/\n/g, "<br>");
+  const dayLabel = d => d === E.dayStart(S.now) ? "النهاردة" : (d === E.dayStart(S.now) - E.DAY ? "امبارح" : E.fmtDay(d));
+
+  // ---------- chat ----------
+  function bubble(m) {
+    if (m.kind === "call") return '<div class="callog">' + esc(m.text) + "</div>";
+    const out = m.from === "patient";
+    return '<div class="msg ' + (out ? "out" : "in") + '">' +
+      '<div class="b" dir="auto">' + nl(m.text) +
+      '<span class="t">' + E.fmtTime(m.at) + (out ? ' <span class="tick">✓✓</span>' : "") + "</span></div></div>";
+  }
+  function chipsFor() {
+    const c = S.conv;
+    if (c.step === "service") return C.services.map((s, i) => String(i + 1));
+    if (c.step === "branch") return C.branches.map((b, i) => String(i + 1));
+    if (c.step === "slot") return c.offer.map((t, i) => String(i + 1));
+    if (c.step === "confirm") return ["تأكيد", "إلغاء"];
+    if (c.step === "name") return ["سارة فؤاد", "محمد علي"];
+    if (c.step === "phone") return ["تخطي"];
+    return ["احجز", "الأسعار", "الفروع", "المواعيد", "الدكاترة"];
+  }
+  function renderChat() {
+    const el = $("#chat");
+    let html = '<div class="sys">ديمو: كل الأسماء والأرقام والأسعار وهمية. مفيش رسالة بتطلع من الصفحة، ومفيش ربط بواتساب.</div>';
+    let last = null;
+    S.messages.forEach(m => {
+      const d = E.dayStart(m.at);
+      if (d !== last) { last = d; html += '<div class="daychip">' + esc(dayLabel(d)) + "</div>"; }
+      html += bubble(m);
+    });
+    if (typing) html += '<div class="msg in"><div class="b typing"><i></i><i></i><i></i></div></div>';
+    el.innerHTML = html;
+    el.scrollTop = el.scrollHeight;
+    const ch = $("#chips");
+    ch.innerHTML = chipsFor().map(t => '<button type="button" class="chip" data-say="' + esc(t) + '">' + esc(t) + "</button>").join("");
+    ch.querySelectorAll("[data-say]").forEach(b => b.onclick = () => send(b.dataset.say));
+  }
+  function send(text) {
+    const v = String(text == null ? "" : text).trim();
+    if (!v || typing) return;
+    const before = S.messages.length;
+    E.receive(S, v);
+    const all = S.messages;
+    if (all.length > before + 1) {
+      S.messages = all.slice(0, before + 1);
+      typing = true; renderChat(); S.messages = all;
+      setTimeout(() => { typing = false; render(); }, 340);
+    } else render();
+  }
+
+  // ---------- slots ----------
+  function renderSlots() {
+    const all = S.slots.filter(x => x.b === slotsBranch);
+    const days = [...new Set(all.map(x => E.dayStart(x.t)))].sort((a, b) => a - b);
+    if (days.indexOf(slotsDay) < 0) slotsDay = days[0];
+    const times = all.filter(x => E.dayStart(x.t) === slotsDay).map(x => x.t).sort((a, b) => a - b);
+    const free = times.filter(t => E.slotState(S, slotsBranch, t) === "free").length;
+    const pill = d => d === E.dayStart(S.now) ? "النهاردة" : (d === E.dayStart(S.now) + E.DAY ? "غدًا" : E.fmtDay(d).replace(" " + new Date(d + E.TZ).getUTCFullYear(), ""));
+    let html = '<div class="pad">';
+    html += '<div class="seg br">' + C.branches.map(b => '<button type="button" data-br="' + b.id + '" class="' + (slotsBranch === b.id ? "on" : "") + '">' + esc(b.ar) + "</button>").join("") + "</div>";
+    html += '<div class="clock"><div><span class="muted">وقت الديمو</span><b>' + E.fmt(S.now) + "</b></div>" +
+      '<div class="clock-btns"><button type="button" data-adv="15">+15 د</button><button type="button" data-adv="60">+ساعة</button><button type="button" data-adv="1440">+يوم</button></div></div>';
+    html += '<div class="daypills">' + days.map(d => '<button type="button" data-day="' + d + '" class="' + (d === slotsDay ? "on" : "") + '">' + esc(pill(d)) + "</button>").join("") + "</div>";
+    html += '<p class="hint">' + free + " ميعاد فاضي · " + (times.length - free) + " محجوز أو ماسك. دوس على أي ميعاد فاضي عشان تحجزه من الشات.</p>";
+    html += '<div class="slots">';
+    times.forEach(t => {
+      const st = E.slotState(S, slotsBranch, t);
+      const b = S.bookings.find(x => x.branch === slotsBranch && x.t === t && x.status !== "cancelled");
+      const label = { free: "فاضي", held: "ماسك", booked: "محجوز", attended: "حضر", no_show: "غياب" }[st] || st;
+      html += '<button type="button" class="slot ' + st + '" data-t="' + t + '"' + (st === "free" ? "" : " disabled") + ">" +
+        "<b>" + E.fmtTime(t) + "</b><span>" + label + (b ? " · " + esc(b.name.split(" ")[0]) : "") + "</span></button>";
+    });
+    html += "</div>";
+    html += '<div class="legend"><span class="k free"></span>فاضي <span class="k held"></span>ماسك <span class="k booked"></span>محجوز <span class="k attended"></span>حضر <span class="k no_show"></span>غياب</div>';
+    html += "</div>";
+    const el = $("#v-slots");
+    el.innerHTML = html;
+    el.querySelectorAll("[data-adv]").forEach(b => b.onclick = () => { E.advance(S, Number(b.dataset.adv)); reportDay = E.dayStart(S.now); render(); });
+    el.querySelectorAll("[data-br]").forEach(b => b.onclick = () => { slotsBranch = b.dataset.br; slotsDay = 0; render(); });
+    el.querySelectorAll("[data-day]").forEach(b => b.onclick = () => { slotsDay = Number(b.dataset.day); render(); });
+    el.querySelectorAll(".slot[data-t]").forEach(b => b.onclick = () => {
+      if (E.startAt(S, slotsBranch, Number(b.dataset.t))) { view = "chat"; render(); }
+    });
+  }
+
+  // ---------- report ----------
+  const tile = (n, label) => '<div class="tile"><b>' + n + "</b><span>" + esc(label) + "</span></div>";
+  function renderReport() {
+    const r = E.report(S, reportDay);
+    const txt = E.reportText(S, reportDay);
+    const calls = E.calls(S).slice(0, 6);
+    let html = '<div class="pad">';
+    html += '<div class="seg"><button type="button" data-day="today" class="' + (reportDay === E.dayStart(S.now) ? "on" : "") + '">النهاردة</button>' +
+      '<button type="button" data-day="yest" class="' + (reportDay === E.dayStart(S.now) - E.DAY ? "on" : "") + '">امبارح</button></div>';
+    html += '<div class="stats">' + tile(r.in, "رسالة اترد عليها") + tile(r.bookings.length, "حجز") +
+      tile(r.callbacks, "مكالمة تأكيد") + tile(r.noshow, "غياب") + tile(r.handoffs.length, "اتحوّل لموظف") + tile(r.attended, "حضر") + "</div>";
+    html += '<h3 class="sect">التقرير اللي بيوصل واتساب العيادة كل يوم 9 مساءً</h3>';
+    html += '<div class="report-msg" dir="auto">' + nl(txt) + '<div class="t">9:00 م <span class="tick">✓✓</span></div></div>';
+    if (calls.length) {
+      html += '<h3 class="sect">مكالمات تأكيد الحجز</h3><div class="calls">' + calls.map(c =>
+        '<div class="call' + (c.done ? " done" : "") + '"><b>' + esc(c.name) + "</b><span>" + esc(E.BR(c.branch).shortAr) + " · " + esc(c.ref) + "</span><i>" +
+        (c.done ? "اتصلنا " + E.fmtTime(c.at) : "مجدولة " + E.fmtTime(c.at)) + "</i></div>").join("") + "</div>";
+    }
+    if (r.top.length) {
+      html += '<h3 class="sect">أكتر الأسئلة</h3><div class="bars">' + r.top.map(t => {
+        const w = Math.max(8, Math.round(100 * t.n / r.top[0].n));
+        return '<div class="bar"><span>' + esc(E.intentAr[t.k] || t.k) + '</span><i style="width:' + w + '%"></i><b>' + t.n + "</b></div>";
+      }).join("") + "</div>";
+    }
+    if (r.handoffs.length) html += '<h3 class="sect">اللي اتحوّل لموظف</h3><ul class="hand">' + r.handoffs.slice(0, 6).map(h => "<li>" + esc(h.text || h.why) + "</li>").join("") + "</ul>";
+    html += "</div>";
+    const el = $("#v-report");
+    el.innerHTML = html;
+    el.querySelectorAll("[data-day]").forEach(b => b.onclick = () => { reportDay = b.dataset.day === "yest" ? E.dayStart(S.now) - E.DAY : E.dayStart(S.now); render(); });
+  }
+
+  // ---------- sheet ----------
+  function renderSheet() {
+    const rows = S.sheet.slice().sort((a, b) => b.t - a.t);
+    let html = '<div class="sheetwrap">';
+    html += '<div class="sheethd"><span class="dot g"></span>Google Sheets — <b>عيادة أوركيد · المرضى</b></div>';
+    html += '<table class="sheet"><thead><tr>' +
+      ["الاسم", "الموبايل", "الفرع", "الخدمة", "الميعاد", "رقم الحجز", "الحالة", "آخر رسالة"].map(h => "<th>" + h + "</th>").join("") + "</tr></thead><tbody>";
+    rows.forEach(r => {
+      const flash = r.flash && Date.now() - r.flash.real < 4000 ? " flash" : "";
+      html += '<tr class="' + (r.flash ? "row-" + r.flash.kind : "") + flash + '">' +
+        "<td>" + esc(r.name) + "</td><td>" + esc(r.phone) + "</td><td>" + esc(E.BR(r.branch).shortAr) + "</td>" +
+        "<td>" + esc(E.svc(r.service, "ar")) + "</td>" +
+        "<td>" + esc(E.fmtDay(r.t)) + " · " + E.fmtTime(r.t) + "</td><td>" + esc(r.ref) + "</td>" +
+        '<td><span class="pill ' + r.status + '">' + esc(E.statusAr(r.status)) + "</span></td><td>" + esc(r.last) + "</td></tr>";
+    });
+    html += "</tbody></table>";
+    html += '<p class="hint">ده الشيت اللي البوت بيقرأ منه بيانات المريض وبيكتب فيه كل حجز وغياب ومكالمة. نفس الشكل في Google Sheets أو Excel.</p></div>';
+    $("#v-sheet").innerHTML = html;
+  }
+
+  // ---------- shell ----------
+  function render() {
+    document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "v-" + view));
+    document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === view));
+    if (view === "chat") renderChat();
+    if (view === "slots") renderSlots();
+    if (view === "report") renderReport();
+    if (view === "sheet") renderSheet();
+  }
+  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { view = b.dataset.v; render(); });
+  $("#composer").addEventListener("submit", e => { e.preventDefault(); const v = $("#txt").value; $("#txt").value = ""; send(v); });
+  $("#reset").onclick = () => { S = E.newState(); reportDay = E.dayStart(S.now); slotsBranch = C.branches[0].id; view = "chat"; render(); };
+  window.__demo = { get state() { return S; }, send, render, setView: v => { view = v; render(); }, advance: m => { E.advance(S, m); reportDay = E.dayStart(S.now); render(); } };
+  render();
+})();
