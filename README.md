@@ -24,3 +24,30 @@ node test/browser.mjs http://localhost:8099/        # 36 checks in real Chrome a
 ```
 
 Serve with `cd . && python3 -m http.server 8099`.
+
+## The conversation layer (off by default)
+
+`chat-layer.js` is a model layer over the engine. It is **disabled on the live page**: with no proxy configured it does nothing and the engine answers every message, exactly as before.
+
+How it behaves when it is switched on:
+
+- The engine answers first. Anything the pattern engine recognises never reaches the network.
+- Only a message the engine cannot route is sent to the model, which returns an intent and a short sentence.
+- If the intent is a topic the engine owns (price, hours, branches, doctors, services, booking, insurance, payment, parking, cancellation), the **engine** answers from its own table and the model's words are thrown away. The model never states a price.
+- If the intent is ordinary conversation, the model's sentence is used, but only after a check: any number that is not in the clinic knowledge block, any self-reference, any medical advice, or anything over 260 characters is discarded and the engine answers instead.
+- Timeout is 2 seconds. No proxy, a rate limit, an error, a malformed reply or a slow answer all fall back to the engine with nothing shown to the patient.
+
+**Why it is off:** the key must not live in a public page. The provider endpoints tried for a keyless browser call (pollinations) now answer `403 Missing Turnstile token`, so there is no keyless route, and there is no server-side host available for this demo. A proxy is the only correct way to turn it on.
+
+### Turning it on
+
+Host this contract anywhere that runs a server (15 lines), then set `window.CLINIC_LLM_PROXY` to its URL before `chat-layer.js` loads:
+
+```
+POST <proxy>   {"messages":[{"role":"system","content":"..."},{"role":"user","content":"..."}],"max_tokens":220,"temperature":0.3}
+ -> 200        {"choices":[{"message":{"content":"{\"intent\":\"price\",\"answer\":\"...\"}"}}]}
+```
+
+The proxy adds the provider key server-side and forwards to any OpenAI-compatible provider. Never put the key in this repository.
+
+Tests: `node test/llm.test.js` (25 checks, network mocked: routing, the number guard, medical guard, timeout, four failure modes, no key in any file).

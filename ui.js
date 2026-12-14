@@ -32,7 +32,7 @@
   }
   function renderChat() {
     const el = $("#chat");
-    let html = '<div class="sys">ديمو: كل الأسماء والأرقام والأسعار وهمية. مفيش رسالة بتطلع من الصفحة، ومفيش ربط بواتساب.</div>';
+    let html = '<div class="sys">ديمو: كل الأسماء والأرقام والأسعار وهمية، ومفيش رسالة بتطلع من الصفحة، ومفيش ربط بواتساب.</div>';
     let last = null;
     S.messages.forEach(m => {
       const d = E.dayStart(m.at);
@@ -46,17 +46,19 @@
     ch.innerHTML = chipsFor().map(t => '<button type="button" class="chip" data-say="' + esc(t) + '">' + esc(t) + "</button>").join("");
     ch.querySelectorAll("[data-say]").forEach(b => b.onclick = () => send(b.dataset.say));
   }
-  function send(text) {
+  async function send(text) {
     const v = String(text == null ? "" : text).trim();
     if (!v || typing) return;
-    const before = S.messages.length;
-    E.receive(S, v);
-    const all = S.messages;
-    if (all.length > before + 1) {
-      S.messages = all.slice(0, before + 1);
-      typing = true; renderChat(); S.messages = all;
-      setTimeout(() => { typing = false; render(); }, 340);
-    } else render();
+    typing = true;
+    // the patient's line shows at once; the reply comes from the layer (engine first, model only when it has to)
+    S.messages.push({ from: "patient", text: v, at: S.now });
+    renderChat();
+    S.messages.pop();
+    const started = Date.now();
+    try { await window.ChatLayer.respond(S, v); }
+    catch (e) { try { E.receive(S, v); } catch (e2) {} }
+    const wait = Math.max(0, 320 - (Date.now() - started));
+    setTimeout(() => { typing = false; render(); }, wait);
   }
 
   // ---------- slots ----------

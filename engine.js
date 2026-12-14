@@ -398,7 +398,7 @@
   }
 
   // ---------- conversation ----------
-  function receive(s, raw) {
+  function receive(s, raw, forcedIntent) {
     const text = String(raw == null ? "" : raw).trim();
     if (!text) return;
     const c = s.conv;
@@ -413,7 +413,7 @@
     if (isArabic(text) || franco) c.lang = "ar";
     else if (looksEnglish) c.lang = "en";
     const L = T[c.lang];
-    const intent = detect(text);
+    const intent = forcedIntent || detect(text);
     // "صباح الخير، بكام البوتوكس؟" gets the greeting back and then the answer
     if (intent !== "greet" && intent !== "social" && isGreet(text)) s.conv._prefix = greetLine(c.lang, norm(text));
     s.events.push({ at: s.now, type: "in", intent, text });
@@ -715,9 +715,36 @@
       .sort((x, y) => x.at - y.at);
   }
 
+  // ---- doors for the conversation layer (chat-layer.js) ----
+  function plan(s, raw) {
+    const text = String(raw == null ? "" : raw).trim();
+    const intent = detect(text);
+    return { intent, confident: intent !== "unknown" };
+  }
+  function answer(s, raw, text, opts) {
+    const o = opts || {};
+    const t = String(raw == null ? "" : raw).trim();
+    s.messages.push({ from: "patient", text: t, at: s.now });
+    s.events.push({ at: s.now, type: "in", intent: o.intent || "chat", text: t });
+    if (o.handoff) handoff(s, t.slice(0, 80), o.why || "the assistant passed it to the clinic");
+    bot(s, text);
+  }
+  function knowledge(lang) {
+    const L = lang === "en";
+    const out = [];
+    out.push((L ? "Clinic: " : "العيادة: ") + (L ? C.nameEn : C.nameAr));
+    C.branches.forEach(b => out.push("- " + (L ? b.en : b.ar) + ": " + b.addressAr + " (" + b.landmarkAr + "). " + (L ? "Phone " : "تليفون ") + b.phone));
+    out.push((L ? "Hours: Saturday to Thursday 12:00-21:00. Closed Friday." : "المواعيد: السبت للخميس من 12 الظهر لـ 9 بالليل، والجمعة إجازة."));
+    C.services.forEach(sv => out.push("- " + (L ? sv.en : sv.ar) + ": " + nf(sv.price) + (L ? " EGP" : " جنيه")));
+    C.doctors.forEach(d => out.push("- " + (L ? d.en : d.ar) + " (" + (L ? d.specEn : d.specAr) + ", " + BR(d.branch).ar + ")"));
+    out.push((L ? "No insurance contracts. " : "مفيش تعاقد تأمين. ") + C.faq.payAr);
+    out.push(C.faq.cancelAr + " " + C.faq.walkInAr + " " + C.faq.parkAr + " " + C.faq.childAr + " " + C.faq.offerAr);
+    return out.join("\n");
+  }
+
   const API = {
     CLINIC: C, T0, MIN, HOUR, DAY, TZ, DOW, MON, fmt, fmtDay, fmtTime, dayStart, nf, svc, svcPrice, BR,
-    statusAr, statusEn, intentAr, fmtPhone, normPhone, dayWord, newState, receive, advance, checkIn, report, reportText, calls,
+    statusAr, statusEn, intentAr, plan, answer, knowledge, fmtPhone, normPhone, dayWord, newState, receive, advance, checkIn, report, reportText, calls,
     slotState, isPast, freeSlots, offer, branchLoad, detect, norm, startAt, findService, findBranch
   };
   if (typeof module !== "undefined") module.exports = API;
