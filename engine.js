@@ -176,9 +176,10 @@
     return w;
   };
   const tokens = t => { const a = String(t).split(" "); return { raw: a, bare: a.map(strip) }; };
+  const deAl = w => (w.length > 3 && w.slice(0, 2) === "ال") ? w.slice(2) : w;
   const wordHit = (tk, w) => {
     if (w.indexOf(" ") >= 0) return (" " + tk.raw.join(" ") + " ").indexOf(w) >= 0;
-    const ws = strip(w);
+    const ws = deAl(w);   // only the article comes off a keyword: "فيلر" must not become "يلر"
     return tk.raw.indexOf(w) >= 0 || tk.bare.indexOf(ws) >= 0 || (ws.length >= 5 && tk.bare.join(" ").indexOf(ws) >= 0);
   };
   const hasAny = (t, words) => { const tk = tokens(t); return words.some(w => wordHit(tk, w)); };
@@ -405,8 +406,11 @@
     // a bare reference ("ORC-1001"), a number or a phone number carries no language cue:
     // strip those first, and when nothing is left keep the language the conversation is already in.
     const bare = text.replace(/orc[-\s]?\d{3,4}/gi, " ").replace(/[\d\s+()-]/g, " ");
+    const latinWords = (bare.match(/[a-z]{2,}/gi) || []);
+    const looksEnglish = latinWords.length >= 2 ||
+      /(^|\s)(hi|hello|hey|price|prices|cost|book|booking|appointment|hours|open|address|where|doctor|insurance|pay|card|thanks|yes|no|the|is|are|you|i|want|need|how|much|what|can|do|bot|discount|night|friday)(\s|$)/i.test(text);
     if (isArabic(text) || franco) c.lang = "ar";
-    else if (/[a-z]{2,}/i.test(bare)) c.lang = "en";
+    else if (looksEnglish) c.lang = "en";
     const L = T[c.lang];
     const intent = detect(text);
     // "صباح الخير، بكام البوتوكس؟" gets the greeting back and then the answer

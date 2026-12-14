@@ -215,7 +215,9 @@ ok("a discount request gets the price and no discount", /مفيش خصم/.test(l
 E.receive(s, "👍");
 ok("an emoji on its own gets a short human reply", last(s).length < 130 && /\?|؟/.test(last(s)), last(s));
 E.receive(s, "asdkjhaskjdh");
-ok("gibberish asks one question and hands off", /\?|؟/.test(last(s)) && s.events.some(e => e.type === "handoff"));
+ok("gibberish asks one question, in Arabic, and hands off", /\?|؟/.test(last(s)) && /[\u0600-\u06FF]/.test(last(s)) && s.events.some(e => e.type === "handoff"), last(s));
+E.receive(s, "بكام الفيلر؟");
+ok("one service named after a greeting gets that service's price", /4,500/.test(last(s)) && !/بوتوكس/.test(last(s)), last(s));
 s = E.newState();
 E.receive(s, "عايزة أحجز بكرة بالليل");
 ok("a booking asked for after closing gets the hours first", s.messages.slice(-2).some(m => /بنقفل 9 بالليل/.test(m.text)), s.messages.slice(-2).map(m => m.text).join(" || "));
