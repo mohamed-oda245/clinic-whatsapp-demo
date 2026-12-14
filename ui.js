@@ -72,7 +72,9 @@
     html += '<div class="clock"><div><span class="muted">وقت الديمو</span><b>' + E.fmtTime(S.now) + '</b><span class="d">' + E.fmtDay(S.now) + "</span></div>" +
       '<div class="clock-btns"><button type="button" data-adv="15">+15 د</button><button type="button" data-adv="60">+ساعة</button><button type="button" data-adv="1440">+يوم</button></div></div>';
     html += '<div class="daypills">' + days.map(d => '<button type="button" data-day="' + d + '" class="' + (d === slotsDay ? "on" : "") + '">' + esc(pill(d)) + "</button>").join("") + "</div>";
-    html += '<p class="hint">' + free + " ميعاد فاضي · " + (times.length - free) + " محجوز أو ماسك. دوس على أي ميعاد فاضي عشان تحجزه من الشات.</p>";
+    const pastN = times.filter(t => E.isPast(S, t)).length;
+    const takenN = times.filter(t => !E.isPast(S, t) && E.slotState(S, slotsBranch, t) !== "free").length;
+    html += '<p class="hint">' + free + " فاضي · " + takenN + " محجوز أو ماسك" + (pastN ? " · " + pastN + " فات" : "") + ". دوس على أي ميعاد فاضي عشان تحجزه من الشات. مكالمة التأكيد بتظهر في الشات بعد ساعتين من الحجز، أو دوس «+ساعة» مرتين.</p>";
     html += '<div class="slots">';
     times.forEach(t => {
       const past = E.isPast(S, t);
