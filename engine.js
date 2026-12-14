@@ -21,6 +21,21 @@
   const svcPrice = id => (C.services.find(x => x.id === id) || C.services[0]).price;
   const priceLine = (s, lang) => "• " + (lang === "ar" ? s.ar : s.en) + " — " + nf(s.price) + (lang === "ar" ? " جنيه" : " EGP");
   const priceList = lang => C.services.map(s => priceLine(s, lang)).join("\n");
+  // accepts 010/011/012/015 + 8 digits, written plainly, with spaces, dashes, +20 or without the leading zero
+  function normPhone(p) {
+    let d = String(p || "").replace(/[^\d]/g, "");
+    if (d.slice(0, 4) === "0020") d = d.slice(4);
+    else if (d.slice(0, 2) === "20" && d.length >= 12) d = d.slice(2);
+    if (d.length === 10 && d[0] === "1") d = "0" + d;
+    if (!/^01[0125]\d{8}$/.test(d)) return null;
+    return d.slice(0, 4) + " " + d.slice(4, 7) + " " + d.slice(7);
+  }
+  function fmtPhone(p) {
+    const d = String(p || "").replace(/[^\d]/g, "");
+    if (d.length === 11) return d.slice(0, 4) + " " + d.slice(4, 7) + " " + d.slice(7);
+    if (d.length === 10) return d.slice(0, 3) + " " + d.slice(3, 6) + " " + d.slice(6);
+    return p || "";
+  }
   function whenText(when, from, lang) {
     if (!when) return lang === "en" ? "shortly" : "قريب";
     if (dayStart(when) === dayStart(from)) return (lang === "en" ? "at " : "الساعة ") + fmtTime(when);
@@ -65,6 +80,8 @@
       askSlot: (b, l) => "أقرب مواعيد فاضية في " + BR(b).ar + ":\n" + l.map((t, i) => (i + 1) + ". " + fmt(t)).join("\n") + "\nاكتب رقم الميعاد اللي يناسبك.",
       noSlots: b => "مفيش مواعيد فاضية في " + BR(b).ar + " قدامي دلوقتي. سجلت طلبك والفريق هيكلمك يظبطلك ميعاد.",
       askName: () => "تمام. مين الاسم؟",
+      askNameAgain: () => "ممكن الاسم بالكامل؟ الاسم الأول واسم العيلة.",
+      askPhoneAgain: () => "ممكن رقم موبايل مصري؟ زي 0100 123 4567.",
       askPhone: () => "وممكن رقم الموبايل؟ (اكتب تخطي لو مش عايز)",
       held: (b, t, m) => "ماسكلك " + fmt(t) + " في " + BR(b).ar + " لمدة " + m + " دقايق.\nاكتب تأكيد عشان يثبت، أو إلغاء عشان يفك.",
       booked: b => "تم الحجز\n" + svc(b.service, "ar") + "\n" + BR(b.branch).ar + "\n" + fmt(b.t) + "\nالاسم: " + b.name + "\nرقم الحجز: " + b.ref + "\n\nاحتفظ بالرقم ده. هبعتلك تذكير قبل الميعاد بيوم وقبلها بساعتين، والفريق هيكلمك" + (b.phone ? " على " + b.phone : "") + " " + whenText(b.callAt, b.createdAt) + " يأكد معاك التفاصيل.",
@@ -115,6 +132,8 @@
       askSlot: (b, l) => "The nearest free slots at " + BR(b).en + ":\n" + l.map((t, i) => (i + 1) + ". " + fmt(t)).join("\n") + "\nReply with the number you want.",
       noSlots: b => "I have no free slots at " + BR(b).en + " in front of me right now. I have logged the request and the team will call you to arrange one.",
       askName: () => "Good. What is the name?",
+      askNameAgain: () => "Could you give me the full name, first and last?",
+      askPhoneAgain: () => "Could you send an Egyptian mobile number, like 0100 123 4567?",
       askPhone: () => "And a mobile number? (type skip if you would rather not)",
       held: (b, t, m) => "I am holding " + fmt(t) + " at " + BR(b).en + " for " + m + " minutes.\nType confirm to keep it, or cancel to release it.",
       booked: b => "Booked\n" + svc(b.service, "en") + "\n" + BR(b.branch).en + "\n" + fmt(b.t) + "\nName: " + b.name + "\nBooking reference: " + b.ref + "\n\nKeep that number. I will send a reminder a day before and two hours before, and the team will call you" + (b.phone ? " on " + b.phone : "") + " " + whenText(b.callAt, b.createdAt, "en") + " to confirm the details.",
@@ -171,6 +190,14 @@
     return "أهلًا بيك.";
   }
   const isGreet = t => hasAny(norm(t), GREET_WORDS);
+  // "بكرة" / "بعد بكرة" / "النهاردة" move the slot list to the day the patient asked for
+  function dayWord(raw) {
+    const t = norm(raw);
+    if (/بعد بكرة|بعد بكره|day after tomorrow/.test(t)) return 2;
+    if (/بكرة|بكره|بكرا|غدا|غدًا|غدوة|tomorrow/.test(t)) return 1;
+    if (/النهاردة|النهارده|اليوم|today/.test(t)) return 0;
+    return null;
+  }
 
   const K = {
     medical: ["الم", "وجع", "بتوجعني", "ورم", "تورم", "نزيف", "حامل", "حمل", "مضاعف", "التهاب", "حساسيه", "اثار", "ندبه", "نتيجه", "نتيجة", "pain", "hurt", "swell", "bleed", "pregnan", "side effect", "infection", "complication", "allerg"],
@@ -247,12 +274,14 @@
   }
 
   // ---------- state ----------
-  function newState() {
+  function newState(nowMs) {
+    // the page passes the real clock, rounded up to five minutes, so no offered slot is ever in the past
+    const start = nowMs ? Math.ceil(nowMs / (5 * MIN)) * 5 * MIN : T0;
     const s = {
-      now: T0, slots: [], holds: [], bookings: [], messages: [], events: [],
+      now: start, slots: [], holds: [], bookings: [], messages: [], events: [],
       outbox: [], sheet: [],
       conv: { step: "idle", draft: {}, lang: "ar", lastRef: null, offer: [], offerBranch: null },
-      seq: 1001, today: dayStart(T0)
+      seq: 1001, today: dayStart(start)
     };
     C.branches.forEach(b => {
       for (let d = 0; d < 6; d++) {
@@ -267,15 +296,20 @@
 
   function seed(s) {
     const y = s.today - DAY;
+    const nextFree = (br, after) => {
+      const hit = s.slots.find(v => v.b === br && v.t >= after && slotState(s, br, v.t) === "free");
+      return hit ? hit.t : null;
+    };
     const rows = [
-      { name: "سارة فؤاد", phone: "0100 111 2233", service: "consult", branch: "tag", t: s.today + 13 * HOUR, status: "booked", created: y + 15 * HOUR },
-      { name: "منى سامي", phone: "0111 222 3344", service: "botox", branch: "moh", t: s.today + 16 * HOUR, status: "booked", created: y + 16 * HOUR },
-      { name: "أحمد زكي", phone: "0122 333 4455", service: "laser", branch: "tag", t: s.today + DAY + 12 * HOUR, status: "booked", created: y + 17 * HOUR },
-      { name: "هدى رشاد", phone: "0100 444 5566", service: "hydra", branch: "moh", t: s.today + DAY + 18 * HOUR, status: "booked", created: y + 18 * HOUR },
+      { name: "سارة فؤاد", phone: "0100 111 2233", service: "consult", branch: "tag", after: s.now + 45 * MIN, status: "booked", created: y + 15 * HOUR },
+      { name: "منى سامي", phone: "0111 222 3344", service: "botox", branch: "moh", after: s.now + 2 * HOUR, status: "booked", created: y + 16 * HOUR },
+      { name: "أحمد زكي", phone: "0122 333 4455", service: "laser", branch: "tag", after: s.today + DAY + 12 * HOUR, status: "booked", created: y + 17 * HOUR },
+      { name: "هدى رشاد", phone: "0100 444 5566", service: "hydra", branch: "moh", after: s.today + DAY + 17 * HOUR, status: "booked", created: y + 18 * HOUR },
       { name: "نادية حسن", phone: "0111 555 6677", service: "filler", branch: "tag", t: y + 14 * HOUR, status: "attended", created: y - DAY + 20 * HOUR },
       { name: "رانيا مجدي", phone: "0128 666 7788", service: "consult", branch: "moh", t: y + 17 * HOUR, status: "no_show", created: y - DAY + 21 * HOUR }
     ];
-    rows.forEach((r, i) => {
+    rows.forEach(r => { if (!r.t && r.after) r.t = nextFree(r.branch, r.after); });
+    rows.filter(r => r.t).forEach((r, i) => {
       const ref = "ORC-" + (s.seq++);
       s.bookings.push({ ref, name: r.name, phone: r.phone, service: r.service, branch: r.branch, t: r.t, status: r.status, createdAt: r.created, reminded: false, called: true, mine: false });
       s.sheet.push({ ref, name: r.name, phone: r.phone, service: r.service, branch: r.branch, t: r.t, status: r.status, last: i < 4 ? "حجز من الشات" : "تذكير اتبعت", updAt: 0, flash: null });
@@ -298,13 +332,13 @@
     Y.handoffTexts.forEach((txt, i) => ev(15 + i, 25, "handoff", { text: txt }));
     ev(21, 0, "report");
 
-    const say = (from, text, m, kind) => s.messages.push({ from, text, at: T0 - (28 - m) * MIN, kind });
+    const say = (from, text, m, kind) => s.messages.push({ from, text, at: s.now - (28 - m) * MIN, kind });
     say("bot", T.ar.greet(), 0);
     say("patient", "الأسعار عندكم كام؟", 3);
     say("bot", T.ar.prices(), 4);
     say("patient", "وعندكم فروع فين؟", 8);
     say("bot", T.ar.branches(), 9);
-    [0, 1].forEach(i => { s.events.push({ at: T0 - (25 - i * 3) * MIN, type: "in", intent: i ? "address" : "price", text: "" }); s.events.push({ at: T0 - (24 - i * 3) * MIN, type: "out" }); });
+    [0, 1].forEach(i => { s.events.push({ at: s.now - (25 - i * 3) * MIN, type: "in", intent: i ? "address" : "price", text: "" }); s.events.push({ at: s.now - (24 - i * 3) * MIN, type: "out" }); });
   }
 
   const pick = (arr, s) => arr[(s.rot = ((s.rot || 0) + 1)) % arr.length];
@@ -315,9 +349,15 @@
     return "free";
   };
   const freeSlots = (s, b) => s.slots.filter(x => x.b === b && x.t >= s.now + 45 * MIN && slotState(s, b, x.t) === "free").map(x => x.t);
-  function offer(s, b) {
+  function offer(s, b, day) {
     const out = [], per = {};
-    for (const t of freeSlots(s, b)) {
+    let pool = freeSlots(s, b);
+    if (day !== null && day !== undefined) {
+      const want = s.today + day * DAY;
+      const only = pool.filter(t => dayStart(t) === want);
+      if (only.length) return only.slice(0, 6);
+    }
+    for (const t of pool) {
       const d = Math.floor(t / DAY);
       per[d] = (per[d] || 0) + 1;
       if (per[d] <= 2) out.push(t);
@@ -391,15 +431,21 @@
       return bot(s, L.held(h.b, h.t, C.holdMinutes));
     }
     if (c.step === "name") {
-      if (text.length < 2 || text.length > 40 || /^\d+$/.test(text)) return bot(s, L.askName());
-      c.draft.name = text; c.step = "phone";
+      const nm = text.replace(/\s+/g, " ").trim();
+      const words = nm.split(" ");
+      const good = nm.length <= 40 && words.length >= 2 && !/\d/.test(nm) &&
+        words.every(w => /^[\u0600-\u06FF]{2,}$/.test(w) || /^[A-Za-z][A-Za-z'.-]+$/.test(w));
+      if (!good) return bot(s, L.askNameAgain());
+      c.draft.name = nm; c.step = "phone";
       return bot(s, L.askPhone());
     }
     if (c.step === "phone") {
       const skip = hasAny(norm(text), K.skip);
-      const digits = text.replace(/[^\d]/g, "");
-      if (!skip && !(digits.length >= 10 && digits.length <= 13)) return bot(s, L.askPhone());
-      c.draft.phone = skip ? "" : text;
+      if (!skip) {
+        const p = normPhone(text);
+        if (!p) return bot(s, L.askPhoneAgain());
+        c.draft.phone = p;
+      } else c.draft.phone = "";
       const b = c.draft.branch, t = c.draft.t;
       if (slotState(s, b, t) !== "free") { c.step = "slot"; return askSlot(s, true); }
       const h = { b, t, name: c.draft.name, phone: c.draft.phone, service: c.draft.service, until: s.now + C.holdMinutes * MIN };
@@ -432,6 +478,8 @@
       }
       case "resched": case "book": {
         c.step = "service"; c.draft = {}; c.offer = [];
+        const day = dayWord(text);
+        if (day !== null) c.draft.day = day;
         const svcHit = findService(text), brHit = findBranch(text);
         if (svcHit) { c.draft.service = svcHit; }
         if (brHit) { c.draft.branch = brHit; }
@@ -454,6 +502,8 @@
         const wants = hasAny(norm(text), ["عايز", "عايزه", "عاوز", "عاوزه", "محتاج", "محتاجه", "حابه", "نفسي", "want", "need"]);
         if (id && wants) {
           c.step = "service"; c.draft = { service: id }; c.offer = [];
+          const dw = dayWord(text);
+          if (dw !== null) c.draft.day = dw;
           const br = findBranch(text);
           if (br) c.draft.branch = br;
           return nextAfterService(s);
@@ -494,7 +544,7 @@
 
   function askSlot(s, again) {
     const c = s.conv, L = T[c.lang], b = c.draft.branch || C.branches[0].id;
-    const list = offer(s, b);
+    const list = offer(s, b, c.draft.day);
     if (!list.length) { c.step = "idle"; handoff(s, "no free slots at " + b, "no slots"); return bot(s, L.noSlots(b)); }
     c.offer = list; c.offerBranch = b; c.step = "slot";
     const lead = again ? (c.lang === "ar" ? "الميعاد ده اتحجز في اللحظة دي. " : "That one was taken just now. ") : "";
@@ -514,7 +564,7 @@
     const c = s.conv, L = T[c.lang];
     s.holds = s.holds.filter(x => x !== h);
     const b = {
-      ref: "ORC-" + (s.seq++), name: h.name, phone: h.phone, service: h.service, branch: h.b, t: h.t,
+      ref: "ORC-" + (s.seq++), name: h.name, phone: h.phone ? normPhone(h.phone) || h.phone : "", service: h.service, branch: h.b, t: h.t,
       status: "booked", createdAt: s.now, reminded: false, called: false, mine: true, lang: c.lang,
       callAt: Math.min(s.now + C.callBackHours * HOUR, h.t - 45 * MIN)
     };
@@ -529,7 +579,9 @@
   // ---------- clock ----------
   function advance(s, minutes) {
     const target = s.now + minutes * MIN;
-    for (;;) {
+    // two events can land on the same minute (a call 45 minutes before a visit, and another
+    // visit's no-show at that same minute), so a candidate at the minute just reached still counts
+    for (let guard = 0; guard < 500; guard++) {
       const cand = [];
       s.holds.forEach(h => cand.push({ at: h.until, k: "hold", h }));
       s.bookings.filter(b => b.status === "booked").forEach(b => {
@@ -538,7 +590,7 @@
         if (b.callAt && !b.called) cand.push({ at: b.callAt, k: "call", b });
         cand.push({ at: b.t + C.graceMinutes * MIN, k: "ns", b });
       });
-      const next = cand.filter(e => e.at > s.now && e.at <= target).sort((a, b) => a.at - b.at)[0];
+      const next = cand.filter(e => e.at >= s.now && e.at <= target).sort((a, b) => a.at - b.at)[0];
       if (!next) break;
       s.now = next.at;
       if (next.k === "hold") {
@@ -639,7 +691,7 @@
 
   const API = {
     CLINIC: C, T0, MIN, HOUR, DAY, TZ, DOW, MON, fmt, fmtDay, fmtTime, dayStart, nf, svc, svcPrice, BR,
-    statusAr, statusEn, intentAr, newState, receive, advance, checkIn, report, reportText, calls,
+    statusAr, statusEn, intentAr, fmtPhone, normPhone, dayWord, newState, receive, advance, checkIn, report, reportText, calls,
     slotState, freeSlots, offer, branchLoad, detect, norm, startAt, findService, findBranch
   };
   if (typeof module !== "undefined") module.exports = API;

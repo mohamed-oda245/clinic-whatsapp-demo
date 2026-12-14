@@ -1,7 +1,7 @@
 // ui.js - draws the phone. State lives in Engine; this file only renders and routes taps.
 (function () {
   const E = window.Engine, C = window.CLINIC;
-  let S = E.newState();
+  let S = E.newState(Date.now());
   let view = "chat";
   let typing = false;
   let reportDay = E.dayStart(S.now);
@@ -125,6 +125,7 @@
       }).join("") + "</div>";
     }
     if (r.handoffs.length) html += '<h3 class="sect">اللي اتحوّل لموظف</h3><ul class="hand">' + r.handoffs.slice(0, 6).map(h => "<li>" + esc(h.text || h.why) + "</li>").join("") + "</ul>";
+    html += '<div class="resetrow"><button type="button" class="ghost" id="reset">إعادة الديمو من الأول</button><span>بيمسح كل حاجة ويبدأ من جديد.</span></div>';
     html += "</div>";
     const el = $("#v-report");
     el.innerHTML = html;
@@ -132,8 +133,8 @@
   }
 
   // ---------- sheet ----------
-  const shortWhen = t => { const d = new Date(t + E.TZ); return d.getUTCDate() + "/" + (d.getUTCMonth() + 1) + " · " + E.fmtTime(t); };
-  const whenCell = t => { const d = new Date(t + E.TZ); return d.getUTCDate() + "/" + (d.getUTCMonth() + 1) + "<br>" + esc(E.fmtTime(t)); };
+  const shortWhen = t => { const d = new Date(t + E.TZ); return d.getUTCDate() + " " + E.MON[d.getUTCMonth()] + " · " + E.fmtTime(t); };
+  const whenCell = t => { const d = new Date(t + E.TZ); return d.getUTCDate() + " " + E.MON[d.getUTCMonth()] + "<br>" + esc(E.fmtTime(t)); };
   function renderSheet() {
     const rows = S.sheet.slice().sort((a, b) => b.t - a.t);
     let html = '<div class="sheetwrap">';
@@ -166,7 +167,10 @@
   }
   document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => { view = b.dataset.v; render(); });
   $("#composer").addEventListener("submit", e => { e.preventDefault(); const v = $("#txt").value; $("#txt").value = ""; send(v); });
-  $("#reset").onclick = () => { S = E.newState(); reportDay = E.dayStart(S.now); slotsBranch = C.branches[0].id; view = "chat"; render(); };
+  document.addEventListener("click", e => {
+    if (!e.target || e.target.id !== "reset") return;
+    S = E.newState(Date.now()); reportDay = E.dayStart(S.now); slotsBranch = C.branches[0].id; slotsDay = 0; view = "chat"; render();
+  });
   window.__demo = { get state() { return S; }, send, render, setView: v => { view = v; render(); }, advance: m => { E.advance(S, m); reportDay = E.dayStart(S.now); render(); } };
   render();
 })();

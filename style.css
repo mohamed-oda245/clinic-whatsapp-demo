@@ -250,3 +250,7 @@ tr.row-upd td{background:#eef6ff}
   table.sheet th,table.sheet td{padding:5px 4px}
   .pill{padding:1px 5px;font-size:9.5px}
 }
+
+.resetrow{display:flex;align-items:center;gap:9px;margin:22px 0 8px;padding-top:12px;border-top:1px solid #e5e0d8}
+.resetrow button{font:inherit;font-size:12px;padding:7px 11px;border-radius:9px;border:1px solid #d6dde0;background:#fff;color:#a11;cursor:pointer}
+.resetrow span{font-size:11px;color:#8696a0}

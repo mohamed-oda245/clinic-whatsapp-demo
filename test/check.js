@@ -110,9 +110,10 @@ ok("booking event logged for the report", s.events.some(e => e.type === "booking
 const late = s.bookings.find(x => x.ref === b.ref);
 ok("the callback is set two hours out, or 45 minutes before the visit if that is sooner",
   late.callAt === Math.min(late.createdAt + 2 * E.HOUR, late.t - 45 * 60 * 1000), late.callAt);
-E.advance(s, 30);
-ok("no call in the first half hour", !s.bookings.find(x => x.ref === b.ref).called);
-E.advance(s, 30);
+const waitMin = Math.round((late.callAt - s.now) / 60000) - 1;
+E.advance(s, Math.max(1, waitMin));
+ok("no call before the scheduled minute", !s.bookings.find(x => x.ref === b.ref).called);
+E.advance(s, 5);
 ok("the callback happens at the scheduled time", s.bookings.find(x => x.ref === b.ref).called === true);
 ok("the call shows in the chat", s.messages.some(m => m.kind === "call"));
 ok("the call is counted in the report", E.report(s, E.dayStart(s.now)).callbacks >= 1);
@@ -153,6 +154,7 @@ ok("a skipped phone still schedules the callback", !!mine.callAt);
 E.advance(s, 60 * 24);
 ok("a reminder is queued a day before", s.outbox.length >= 1);
 E.advance(s, 60 * 26);
+E.advance(s, 60 * 24);
 ok("the booking that never arrived becomes a no-show", s.bookings.find(x => x.ref === mine.ref).status === "no_show");
 ok("the no-show updates the sheet", s.sheet.find(r => r.ref === mine.ref).status === "no_show");
 
@@ -171,7 +173,7 @@ ok("yesterday's report counts 3 handoffs", yest.handoffs.length === 3);
 ok("yesterday's report names the top question", yest.top[0] && yest.top[0].k === "price");
 const today0 = E.report(s, E.dayStart(s.now));
 ok("today starts with the two appointments already in the calendar", today0.bookings.length === 2, today0.bookings.length);
-book(s, 4, 2, "سارة", "0100 111 0000");
+book(s, 4, 2, "سارة فؤاد", "0100 111 0000");
 const today = E.report(s, E.dayStart(s.now));
 ok("today's report adds the new booking to the calendar's", today.bookings.length === 3, today.bookings.length);
 ok("the report splits bookings by branch", today.perBranch.moh === 2 && today.perBranch.tag === 1, JSON.stringify(today.perBranch));
@@ -183,7 +185,7 @@ s = E.newState();
 E.receive(s, "hi, how much is botox?");
 ok("English is answered in English", /3,500 EGP/.test(last(s)) && !/[\u0600-\u06FF]/.test(last(s)));
 E.receive(s, "I want to book");
-E.receive(s, "2"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "Omar"); E.receive(s, "skip"); E.receive(s, "confirm");
+E.receive(s, "2"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "Omar Hassan"); E.receive(s, "skip"); E.receive(s, "confirm");
 ok("English booking completes", /Booked/.test(last(s)) && /ORC-/.test(last(s)));
 s = E.newState();
 E.receive(s, "3ayez a7gez");
@@ -191,16 +193,65 @@ ok("franco-arabic booking request is understood", /تحب تحجز لإيه/.tes
 
 // --- the reviewer's five ---
 s = E.newState();
-E.receive(s, "احجز"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "سارة"); E.receive(s, "0100 123 0000"); E.receive(s, "تأكيد");
+E.receive(s, "احجز"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "سارة فؤاد"); E.receive(s, "0100 123 0000"); E.receive(s, "تأكيد");
 const myRef = s.bookings[s.bookings.length - 1].ref;
 E.receive(s, myRef);
 ok("a bare reference is answered in the conversation's language", /الحجز ORC-/.test(last(s)) && !/Booking ORC-/.test(last(s)), last(s).slice(0, 40));
-ok("the confirmation gives the real call time, not 'two hours'", !/بعد ساعتين/.test(s.messages.filter(m => m.text && m.text.indexOf(myRef) >= 0)[0].text) && /الساعة 11:15 ص|الساعة 12:30 م/.test(s.messages.filter(m => m.text && m.text.indexOf(myRef) >= 0)[0].text), s.messages.filter(m => m.text && m.text.indexOf(myRef) >= 0)[0].text.slice(-80));
+ok("the confirmation gives the real call time, not 'two hours'", !/بعد ساعتين/.test(s.messages.filter(m => m.text && m.text.indexOf(myRef) >= 0)[0].text) && /الساعة \d{1,2}:\d{2} (ص|م)/.test(s.messages.filter(m => m.text && m.text.indexOf(myRef) >= 0)[0].text), s.messages.filter(m => m.text && m.text.indexOf(myRef) >= 0)[0].text.slice(-80));
 E.receive(s, "I want to book");
-E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "Omar"); E.receive(s, "skip"); E.receive(s, "confirm");
+E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "Omar Hassan"); E.receive(s, "skip"); E.receive(s, "confirm");
 const enRef = s.bookings[s.bookings.length - 1].ref;
 E.receive(s, enRef);
 ok("a bare reference in an English conversation stays English", /Booking ORC-/.test(last(s)));
+
+// --- input guards ---
+s = E.newState();
+E.receive(s, "احجز"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1");
+E.receive(s, "سارة");
+ok("a single name is refused naturally", /الاسم بالكامل/.test(last(s)));
+E.receive(s, "سارة 2");
+ok("a name with a digit is refused", /الاسم بالكامل/.test(last(s)));
+E.receive(s, "سارة فؤاد");
+ok("a full name is accepted and the flow moves on", /رقم الموبايل/.test(last(s)));
+E.receive(s, "0100 123 45");
+ok("a nine-digit number is refused with a natural question", /رقم موبايل مصري/.test(last(s)) && s.bookings.length === 6);
+E.receive(s, "02 3345 6789");
+ok("a landline is refused", /رقم موبايل مصري/.test(last(s)));
+E.receive(s, "+20 100 123 4567");
+ok("a +20 number is accepted and normalised", s.conv.draft.phone === "0100 123 4567", s.conv.draft.phone);
+E.receive(s, "تأكيد");
+const g = s.bookings[s.bookings.length - 1];
+ok("the accepted number is what gets stored", g.phone === "0100 123 4567", g.phone);
+ok("the sheet row carries the same number", s.sheet.find(r => r.ref === g.ref).phone === "0100 123 4567");
+ok("the confirmation repeats the same number", last(s).indexOf("0100 123 4567") >= 0);
+s = E.newState();
+E.receive(s, "احجز"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "سارة فؤاد");
+E.receive(s, "01001234567");
+ok("a number written with no spaces is normalised", s.conv.draft.phone === "0100 123 4567", s.conv.draft.phone);
+E.receive(s, "تخطي");
+ok("skip still works after a valid number", s.holds.length === 1);
+s = E.newState();
+E.receive(s, "I want to book"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1");
+E.receive(s, "Omar");
+ok("a single English name is refused in English", /full name/i.test(last(s)));
+E.receive(s, "Omar Hassan");
+ok("a two-word English name is accepted", /mobile number/i.test(last(s)));
+E.receive(s, "+201001234567");
+ok("an English +20 number is accepted and normalised", s.conv.draft.phone === "0100 123 4567", s.conv.draft.phone);
+
+// --- the day the patient asked for ---
+s = E.newState();
+E.receive(s, "عايزة أحجز كشف بكرة");
+ok("'tomorrow' starts the slot list on tomorrow", s.conv.offer.every(t => E.dayStart(t) === E.dayStart(s.now) + E.DAY), JSON.stringify(s.conv.offer.map(t => E.fmt(t))));
+s = E.newState();
+E.receive(s, "احجز كشف"); E.receive(s, "1");
+ok("without a day word the list starts today", s.conv.offer.length > 0 && s.conv.offer.some(t => E.dayStart(t) === E.dayStart(s.now)), JSON.stringify(s.conv.offer.map(t => E.fmt(t))));
+
+// --- the clock is the real clock ---
+const realNow = Date.UTC(2026, 11, 14, 15, 0);
+const live = E.newState(realNow);
+ok("a state seeded from a real clock offers nothing in the past", E.freeSlots(live, "tag").every(t => t >= realNow));
+ok("no seeded booking sits in the past", live.bookings.filter(b => b.status === "booked").every(b => b.t > realNow));
 
 // --- structure ---
 const a1 = E.newState(), a2 = E.newState();

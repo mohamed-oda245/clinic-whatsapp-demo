@@ -49,6 +49,7 @@ for (const [w, h, tag] of [[390, 844, 'phone'], [1280, 900, 'desktop']]) {
 
   await p.evaluate(() => window.__demo.setView('report'));
   await sleep(200);
+  ok(`${tag}: the reset sits in the clinic tab, not the header`, (await p.$$eval('.wa-top #reset', l => l.length)) === 0 && (await p.$$eval('#v-report #reset', l => l.length)) === 1);
   ok(`${tag}: report has the four clinic numbers`, (await p.$$eval('#v-report .tile', l => l.length)) >= 4);
   ok(`${tag}: report shows a WhatsApp-shaped message`, /تقرير/.test(await txt('#v-report .report-msg')));
   await p.screenshot({ path: `${OUT}/3-report-${tag}.png` });
@@ -61,7 +62,7 @@ for (const [w, h, tag] of [[390, 844, 'phone'], [1280, 900, 'desktop']]) {
   await p.screenshot({ path: `${OUT}/4-sheet-${tag}.png` });
 
   // the callback: a booking far enough out that the call lands before the visit
-  await p.evaluate(() => { window.__demo.setView('chat'); document.querySelector('#reset').click(); });
+  await p.evaluate(() => { window.__demo.setView('report'); const r = document.querySelector('#reset'); if (r) r.click(); window.__demo.setView('chat'); });
   await sleep(250);
   await say('احجز'); await chip('2'); await chip('1');
   await p.evaluate(() => { const c = [...document.querySelectorAll('#chips .chip')]; c[c.length - 1].click(); });
