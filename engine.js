@@ -226,7 +226,7 @@
 
   const K = {
     emergency: ["نزيف", "بينزف", "بنتزف", "اغماء", "اغمي", "مش قادر اتنفس", "صعوبه تنفس", "الم في الصدر", "طوارئ", "اسعاف", "emergency", "bleeding", "cant breathe", "can't breathe", "chest pain"],
-    wrongNumber: ["الرقم غلط", "رقم غلط", "مش انا", "مش رقمي", "غلط الرقم", "wrong number", "not me", "wrong person"],
+    wrongNumber: ["الرقم غلط", "رقم غلط", "مش انا", "مش رقمي", "غلط الرقم", "باعتينلي", "بعتولي", "مش بتاعي", "wrong number", "not me", "wrong person"],
     branch3: ["اسكندرية", "الاسكندرية", "alexandria", "اسوان", "المنصورة", "طنطا", "بورسعيد", "السويس", "الاقصر", "شرم", "الغردقة", "المعادي", "مدينه نصر", "6 اكتوبر", "الشيخ زايد", "مدينتي"],
     medical: ["الم", "وجع", "بتوجعني", "ورم", "تورم", "نزيف", "حامل", "حمل", "مضاعف", "التهاب", "حساسيه", "اثار", "ندبه", "نتيجه", "نتيجة", "pain", "hurt", "swell", "bleed", "pregnan", "side effect", "infection", "complication", "allerg"],
     human: ["اكلم حد", "موظف", "بني ادم", "مسؤول", "مدير", "حد يرد", "human", "real person", "manager", "staff", "agent", "someone"],
@@ -278,6 +278,8 @@
 
   function detect(raw) {
     const t = norm(raw);
+    // "الرقم ده غلط" puts a word between the two, so match the pair rather than the phrase
+    if (/غلط|غلطانه/.test(t) && /رقم|نمره|number/.test(t)) return "wrongNumber";
     const hit = k => hasAny(t, K[k]);
     if (hit("emergency")) return "emergency";
     if (hit("wrongNumber")) return "wrongNumber";
