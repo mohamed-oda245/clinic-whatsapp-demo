@@ -318,6 +318,49 @@ E.receive(s, "تأكيد");
 ok("the chat refuses to confirm a slot taken while it held it", s.bookings.length === nBefore && /الميعاد ده اتحجز/.test(last(s)), last(s).slice(0, 60));
 ok("and it offers other times instead", s.conv.step === "slot" && s.conv.offer.length > 0);
 
+// --- the doctor's harder probes ---
+s = E.newState();
+E.receive(s, "بينزف جامد بعد العملية");
+ok("an emergency is answered first, with 123, before anything else", /123/.test(last(s)) && /طوارئ/.test(last(s)), last(s));
+ok("the emergency still lands with the clinic", s.events.some(e => e.type === "handoff" && e.why === "emergency"));
+s = E.newState();
+E.receive(s, "انتوا باعتينلي على الرقم ده غلط، مش أنا");
+ok("a wrong number is answered politely", /آسف على الإزعاج/.test(last(s)), last(s));
+ok("a wrong number is logged for the clinic", s.events.some(e => e.type === "handoff" && e.why === "wrong number"));
+s = E.newState();
+E.receive(s, "عندكم فرع في إسكندرية؟");
+ok("a city we have no branch in gets the two real branches", /فرعين بس/.test(last(s)) && /المهندسين/.test(last(s)), last(s));
+s = E.newState();
+const longMsg = "السلام عليكم ".repeat(40) + " عايز أعرف بكام البوتوكس";
+E.receive(s, longMsg);
+ok("a very long message is still answered", last(s).length > 20 && !/Error/.test(last(s)));
+
+// a duplicate booking is caught, not written twice
+s = E.newState();
+E.receive(s, "احجز"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "سارة فؤاد"); E.receive(s, "0100 777 8888"); E.receive(s, "تأكيد");
+const first = s.bookings[s.bookings.length - 1];
+const n1 = s.bookings.length;
+E.receive(s, "احجز"); E.receive(s, "2"); E.receive(s, "1"); E.receive(s, "2"); E.receive(s, "سارة فؤاد"); E.receive(s, "0100 777 8888"); E.receive(s, "تأكيد");
+ok("a second booking by the same patient is caught before it is written", s.bookings.length === n1, s.bookings.length - n1);
+ok("and the patient is told which booking they already have", last(s).indexOf(first.ref) >= 0, last(s).slice(0, 80));
+E.receive(s, "سيبه");
+ok("leaving it keeps exactly one booking", s.bookings.filter(x => x.phone === "0100 777 8888").length === 1 && /زي ما هو/.test(last(s)));
+
+// reschedule moves the booking instead of making a second one
+s = E.newState();
+E.receive(s, "احجز"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "1"); E.receive(s, "سارة فؤاد"); E.receive(s, "0100 444 5555"); E.receive(s, "تأكيد");
+const bk = s.bookings[s.bookings.length - 1];
+const oldT = bk.t;
+const count = s.bookings.length;
+E.receive(s, "عايز أغيّر ميعادي " + bk.ref);
+ok("a reschedule asks for a new slot", /أقرب مواعيد فاضية/.test(last(s)), last(s).slice(0, 60));
+E.receive(s, "2"); E.receive(s, "تأكيد");
+const after = s.bookings.find(x => x.ref === bk.ref);
+ok("the same reference now sits on a new time", after && after.t !== oldT, after && E.fmt(after.t));
+ok("no second booking was created", s.bookings.length === count, s.bookings.length - count);
+ok("the old slot is free again", E.slotState(s, "tag", oldT) === "free");
+ok("the patient is told the move worked", /تم تغيير الميعاد/.test(last(s)));
+
 // --- structure ---
 const a1 = E.newState(), a2 = E.newState();
 ok("two fresh states are identical", JSON.stringify(a1.messages) === JSON.stringify(a2.messages) && a1.slots.length === a2.slots.length);

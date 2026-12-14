@@ -76,6 +76,13 @@
       child: () => C.faq.childAr,
       wait: () => C.faq.waitAr,
       offer: () => C.faq.offerAr,
+      emergency: () => "لو في نزيف شديد أو صعوبة في التنفس أو ألم في الصدر، متستناش رد مني: اتصل بالإسعاف على 123 أو روح أقرب طوارئ على طول.\nوأنا ببلغ العيادة دلوقتي، وحد من الفريق هيكلمك.",
+      wrongNumber: () => "آسف على الإزعاج. هوقف الرسائل على الرقم ده، ومش هبعت تاني. لو في حجز مربوط بالرقم ده، الفريق هيتصرف فيه.",
+      branch3: () => "عندنا فرعين بس دلوقتي: فرع التجمع الخامس وفرع المهندسين. تحب أحجزلك في واحد فيهم؟",
+      dup: b => "عندك حجز بالفعل: " + svc(b.service, "ar") + " · " + fmt(b.t) + " في " + BR(b.branch).ar + " · " + b.ref + ".\nتحب أسيبه زي ما هو، ولا أغيّره لميعاد تاني؟",
+      dupKept: () => "تمام، حجزك زي ما هو. هبعتلك تذكير قبل الميعاد.",
+      moved: b => "تم تغيير الميعاد. حجزك " + b.ref + " بقى " + fmt(b.t) + " في " + BR(b.branch).ar + ". التذكير هيتظبط على الميعاد الجديد.",
+      askMoveRef: () => "اكتب رقم الحجز اللي عايز تغيّره (زي ORC-1001).",
       medical: () => "أنا آسف إنك حاسس بكده. مش هقدر أفتي في حاجة طبية زي دي من غير ما الدكتور يشوفها بنفسه، وده مش تهرب — مفيش حد يخمّن في حاجة زي كده.\nسجلت اللي قلته وبعته للعيادة، وحد من الفريق هيكلمك على الرقم ده. ولو الألم شديد أو في تورم أو نزيف، كلم العيادة على " + C.phone + " على طول.",
       human: () => "تمام، بعت للفريق إنك عايز تكلم حد. حد هيرد عليك على نفس الرقم ده.\nلو مستعجل: " + C.phone + ".",
       complaint: () => "آسف إن ده حصل. سجلت الشكوى ورفعتها للمدير، وحد هيكلمك النهاردة.",
@@ -132,6 +139,13 @@
       child: () => "The clinic sees adults from 18; younger cases are referred to a paediatric clinic.",
       wait: () => "We run on appointment time; the usual wait in the clinic is under 10 minutes.",
       offer: () => "There are no offers at the moment. Prices are fixed and the consultation sets the final price.",
+      emergency: () => "If there is heavy bleeding, trouble breathing or chest pain, do not wait for me: call an ambulance on 123 or go to the nearest emergency department now.\nI am telling the clinic as well, and someone will call you.",
+      wrongNumber: () => "Sorry for the disturbance. I will stop messaging this number. If a booking is attached to it, the team will sort it out.",
+      branch3: () => "We have two branches at the moment: Fifth Settlement and Mohandessin. Shall I book you at one of them?",
+      dup: b => "You already have a booking: " + svc(b.service, "en") + " · " + fmt(b.t) + " at " + BR(b.branch).en + " · " + b.ref + ".\nShall I leave it, or move it to another time?",
+      dupKept: () => "Fine, your booking stays as it is. I will send a reminder before it.",
+      moved: b => "Moved. Your booking " + b.ref + " is now " + fmt(b.t) + " at " + BR(b.branch).en + ". The reminders move with it.",
+      askMoveRef: () => "Send the booking reference you want to move (like ORC-1001).",
       medical: () => "I am sorry you are going through that. I will not answer a medical question like this myself — the doctor needs to see it, and guessing would be worse than saying nothing.\nI have logged what you said for the clinic and someone will call you on this number. If there is severe pain, swelling or bleeding, call the clinic on " + C.phone + " now.",
       human: () => "Done, I have told the team you want a person. Someone will reply on this number.\nIn a hurry: " + C.phone + ".",
       complaint: () => "I am sorry that happened. I have logged the complaint and passed it to the manager; someone will call you today.",
@@ -211,11 +225,14 @@
   }
 
   const K = {
+    emergency: ["نزيف", "بينزف", "بنتزف", "اغماء", "اغمي", "مش قادر اتنفس", "صعوبه تنفس", "الم في الصدر", "طوارئ", "اسعاف", "emergency", "bleeding", "cant breathe", "can't breathe", "chest pain"],
+    wrongNumber: ["الرقم غلط", "رقم غلط", "مش انا", "مش رقمي", "غلط الرقم", "wrong number", "not me", "wrong person"],
+    branch3: ["اسكندرية", "الاسكندرية", "alexandria", "اسوان", "المنصورة", "طنطا", "بورسعيد", "السويس", "الاقصر", "شرم", "الغردقة", "المعادي", "مدينه نصر", "6 اكتوبر", "الشيخ زايد", "مدينتي"],
     medical: ["الم", "وجع", "بتوجعني", "ورم", "تورم", "نزيف", "حامل", "حمل", "مضاعف", "التهاب", "حساسيه", "اثار", "ندبه", "نتيجه", "نتيجة", "pain", "hurt", "swell", "bleed", "pregnan", "side effect", "infection", "complication", "allerg"],
     human: ["اكلم حد", "موظف", "بني ادم", "مسؤول", "مدير", "حد يرد", "human", "real person", "manager", "staff", "agent", "someone"],
     complaint: ["شكوى", "شاكي", "مش راضي", "زعلان", "وحش", "اتأخرتوا", "استنيت", "complaint", "unhappy", "rude", "waited"],
     cancel: ["الغاء", "الغي", "الغى", "مش هقدر اجي", "مش جاي", "cancel"],
-    resched: ["تاجيل", "اجل", "غير الميعاد", "اغير الميعاد", "ميعاد تاني", "reschedule", "move my"],
+    resched: ["تاجيل", "اجل", "غير الميعاد", "اغير الميعاد", "اغير ميعادي", "غير ميعادي", "تغيير الميعاد", "اعدل الميعاد", "ميعاد تاني", "reschedule", "move my"],
     lookup: ["رقم الحجز", "حجزي", "حجزى", "my booking", "reference", "المرجع"],
     book: ["احجز", "اححز", "حجز", "موعد", "ميعاد", "معاد", "book", "appointment", "reserve", "a7gez", "a7gz", "7agz", "ahgez"],
     price: ["بكام", "كام", "سعر", "اسعار", "تكلفه", "ثمن", "price", "cost", "how much", "fees", "kam", "sa3r", "se3r"],
@@ -241,6 +258,9 @@
     skip: ["تخطي", "تخطى", "skip"]
   };
 
+  // keywords are normalised once, so "إسكندرية" matches "اسكندريه" like every message does
+  Object.keys(K).forEach(k => { K[k] = K[k].map(norm); });
+
   function findService(raw) {
     const tk = tokens(norm(raw));
     const hit = C.services.find(s => {
@@ -259,6 +279,8 @@
   function detect(raw) {
     const t = norm(raw);
     const hit = k => hasAny(t, K[k]);
+    if (hit("emergency")) return "emergency";
+    if (hit("wrongNumber")) return "wrongNumber";
     if (hit("medical")) return "medical";
     if (hit("isbot")) return "isbot";
     if (hit("discount")) return "discount";
@@ -269,6 +291,7 @@
     if (hit("cancel")) return "cancel";
     if (RE_REF.test(raw) || hit("lookup")) return "lookup";
     if (hit("book")) return "book";
+    if (hit("branch3")) return "branch3";
     if (hit("price")) return "price";
     if (hit("hours")) return "hours";
     if (hit("address")) return "address";
@@ -441,8 +464,37 @@
       const t = c.offer[num - 1];
       if (!t) return bot(s, L.badNum());
       if (slotState(s, c.offerBranch, t) !== "free") return askSlot(s, true);
-      c.draft.t = t; c.step = "name";
+      c.draft.t = t;
+      // moving an existing booking: the name and number are already known, so go straight to the hold
+      if (c.moving) {
+        const old = s.bookings.find(x => x.ref === c.moving);
+        if (old) {
+          const h = { b: old.branch, t, name: old.name, phone: old.phone, service: old.service, until: s.now + C.holdMinutes * MIN };
+          s.holds.push(h); c.step = "confirm";
+          return bot(s, L.held(h.b, t, C.holdMinutes));
+        }
+        c.moving = null;
+      }
+      c.step = "name";
       return bot(s, L.askName());
+    }
+    if (c.step === "dup") {
+      const keep = /سيبه|سيبو|خلاص|keep|leave|ok/i.test(text);
+      const move = /غير|غيّر|بدل|move|change/i.test(text);
+      const old = s.bookings.find(x => x.ref === c.draft.dupRef);
+      if (move && old) {
+        c.moving = old.ref; c.step = "slot"; c.draft = { service: old.service, branch: old.branch };
+        return askSlot(s);
+      }
+      c.step = "idle"; c.draft = {};
+      return bot(s, L.dupKept());
+    }
+    if (c.step === "moveRef") {
+      const m = String(raw).match(RE_REF);
+      const b = m ? s.bookings.find(x => x.ref.toUpperCase() === ("ORC-" + m[1])) : (c.lastRef ? s.bookings.find(x => x.ref === c.lastRef) : null);
+      if (!b || b.status !== "booked") return bot(s, L.askMoveRef());
+      c.moving = b.ref; c.step = "slot"; c.draft = { service: b.service, branch: b.branch };
+      return askSlot(s);
     }
     if (c.step === "confirm") {
       const yes = hasAny(norm(text), K.yes) || /^(1|y|yes|تاكيد)$/.test(norm(text));
@@ -492,6 +544,9 @@
         const b = m ? s.bookings.find(x => x.ref.toUpperCase() === ("ORC-" + m[1])) : (c.lastRef ? s.bookings.find(x => x.ref === c.lastRef) : null);
         return bot(s, b ? L.lookup(b) : L.notFound());
       }
+      case "emergency": handoff(s, text.slice(0, 80), "emergency"); return bot(s, L.emergency());
+      case "wrongNumber": handoff(s, text.slice(0, 80), "wrong number"); return bot(s, L.wrongNumber());
+      case "branch3": return bot(s, L.branch3());
       case "medical": handoff(s, text.slice(0, 80), "medical"); return bot(s, L.medical());
       case "isbot": return bot(s, L.isBot());
       case "discount": return bot(s, L.discount());
@@ -504,7 +559,14 @@
         b.status = "cancelled"; upsertSheet(s, b, "إلغاء"); ev(s, "cancel", { ref: b.ref });
         return bot(s, L.cancelled(b.ref));
       }
-      case "resched": case "book": {
+      case "resched": {
+        const m = String(raw).match(RE_REF);
+        const b = m ? s.bookings.find(x => x.ref.toUpperCase() === ("ORC-" + m[1])) : (c.lastRef ? s.bookings.find(x => x.ref === c.lastRef && x.status === "booked") : null);
+        if (!b) { c.step = "moveRef"; return bot(s, L.askMoveRef()); }
+        c.moving = b.ref; c.step = "slot"; c.draft = { service: b.service, branch: b.branch };
+        return askSlot(s);
+      }
+      case "book": {
         c.step = "service"; c.draft = {}; c.offer = [];
         const day = dayWord(text);
         if (day !== null) c.draft.day = day;
@@ -599,6 +661,28 @@
       return askSlot(s, true);
     }
     s.holds = s.holds.filter(x => x !== h);
+    if (c.moving) {
+      const old = s.bookings.find(x => x.ref === c.moving);
+      if (old) {
+        old.t = h.t; old.branch = h.b;
+        old.r24 = false; old.r2 = false; old.reminded = false;
+        old.callAt = Math.min(s.now + C.callBackHours * HOUR, h.t - 45 * MIN);
+        old.called = false;
+        upsertSheet(s, old, "تغيير ميعاد");
+        ev(s, "resched", { ref: old.ref, branch: old.branch });
+        c.moving = null; c.step = "idle"; c.draft = {}; c.offer = [];
+        return bot(s, L.moved(old));
+      }
+      c.moving = null;
+    }
+    // the same patient booking twice: say so instead of writing a second row
+    const dup = h.phone
+      ? s.bookings.find(x => x.mine && x.status === "booked" && x.t > s.now && (x.phone === (normPhone(h.phone) || h.phone)))
+      : s.bookings.find(x => x.mine && x.status === "booked" && x.t > s.now && x.name === h.name);
+    if (dup) {
+      c.step = "dup"; c.draft = { dupRef: dup.ref };
+      return bot(s, L.dup(dup));
+    }
     const b = {
       ref: "ORC-" + (s.seq++), name: h.name, phone: h.phone ? normPhone(h.phone) || h.phone : "", service: h.service, branch: h.b, t: h.t,
       status: "booked", createdAt: s.now, reminded: false, called: false, mine: true, lang: c.lang, source: "whatsapp",

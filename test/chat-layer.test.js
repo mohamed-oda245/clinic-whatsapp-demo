@@ -42,7 +42,7 @@ const last = s => { const m = [...s.messages].reverse().find(x => x.from === "bo
   // 4. ordinary conversation the model may answer in its own words
   s = E.newState();
   mockFetch(async () => okReply({ intent: "chat", answer: "أهلًا بيك يا فندم، تحت أمرك في أي وقت." }));
-  const r4 = await L.respond(s, "يا جماعة أنا جاي من إسكندرية مخصوص");
+  const r4 = await L.respond(s, "النهاردة الجو حر أوي والطريق زحمة");
   ok("small talk the engine cannot route may be answered by the model", r4 === "model", r4);
   ok("and that sentence is what the patient sees", /تحت أمرك/.test(last(s)));
 
