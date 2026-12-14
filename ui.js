@@ -110,6 +110,7 @@
       '<button type="button" data-day="yest" class="' + (reportDay === E.dayStart(S.now) - E.DAY ? "on" : "") + '">امبارح</button></div>';
     html += '<div class="stats">' + tile(r.in, "رسالة اترد عليها") + tile(r.bookings.length, "حجز") +
       tile(r.callbacks, "مكالمة تأكيد") + tile(r.noshow, "غياب") + tile(r.handoffs.length, "اتحوّل لموظف") + tile(r.attended, "حضر") + "</div>";
+    if (reportDay === E.dayStart(S.now) && !r.bookings.length) html += '<p class="hint">لسه مفيش حجوزات النهاردة. جرّب تحجز من الشات، أو دوس «امبارح» تشوف تقرير يوم كامل.</p>';
     html += '<h3 class="sect">التقرير اللي بيوصل واتساب العيادة كل يوم 9 مساءً</h3>';
     html += '<div class="report-msg" dir="auto">' + nl(txt) + '<div class="t">9:00 م <span class="tick">✓✓</span></div></div>';
     if (calls.length) {
