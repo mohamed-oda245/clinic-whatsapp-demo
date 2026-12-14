@@ -355,6 +355,7 @@
   }
 
   const pick = (arr, s) => arr[(s.rot = ((s.rot || 0) + 1)) % arr.length];
+  const isPast = (s, t) => t <= s.now;   // a slot that has started is not bookable
   const slotState = (s, b, t) => {
     const bk = s.bookings.find(x => x.branch === b && x.t === t && x.status !== "cancelled");
     if (bk) return bk.status;
@@ -578,7 +579,7 @@
 
   // booking started by tapping a free slot in the clinic's calendar
   function startAt(s, b, t) {
-    if (slotState(s, b, t) !== "free") return false;
+    if (isPast(s, t) || slotState(s, b, t) !== "free") return false;
     const c = s.conv;
     c.step = "service"; c.draft = { branch: b, t }; c.offer = []; c.offerBranch = b;
     bot(s, T[c.lang].askService());
@@ -717,7 +718,7 @@
   const API = {
     CLINIC: C, T0, MIN, HOUR, DAY, TZ, DOW, MON, fmt, fmtDay, fmtTime, dayStart, nf, svc, svcPrice, BR,
     statusAr, statusEn, intentAr, fmtPhone, normPhone, dayWord, newState, receive, advance, checkIn, report, reportText, calls,
-    slotState, freeSlots, offer, branchLoad, detect, norm, startAt, findService, findBranch
+    slotState, isPast, freeSlots, offer, branchLoad, detect, norm, startAt, findService, findBranch
   };
   if (typeof module !== "undefined") module.exports = API;
   if (typeof window !== "undefined") window.Engine = API;

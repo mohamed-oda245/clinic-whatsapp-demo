@@ -254,3 +254,7 @@ tr.row-upd td{background:#eef6ff}
 .resetrow{display:flex;align-items:center;gap:9px;margin:22px 0 8px;padding-top:12px;border-top:1px solid #e5e0d8}
 .resetrow button{font:inherit;font-size:12px;padding:7px 11px;border-radius:9px;border:1px solid #d6dde0;background:#fff;color:#a11;cursor:pointer}
 .resetrow span{font-size:11px;color:#8696a0}
+
+.slot.past{background:#f4f2ee;border-color:#e6e2da;color:#a2a9ad}
+.slot.past b{color:#a2a9ad;text-decoration:line-through}
+.legend .k.past{background:#f4f2ee;border-color:#e6e2da}

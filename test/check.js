@@ -273,6 +273,12 @@ s = E.newState();
 E.receive(s, "احجز كشف"); E.receive(s, "1");
 ok("without a day word the list starts today", s.conv.offer.length > 0 && s.conv.offer.some(t => E.dayStart(t) === E.dayStart(s.now)), JSON.stringify(s.conv.offer.map(t => E.fmt(t))));
 
+// --- a slot that has started cannot be booked, by tap or by chat ---
+s = E.newState(Date.now());
+const firstToday = s.slots.filter(x => x.b === "tag").map(x => x.t).sort((a, b) => a - b)[0];
+ok("tapping a slot that has already started is refused", E.startAt(s, "tag", firstToday) === false && s.conv.step === "idle");
+ok("the chat never offers a slot in the past", E.freeSlots(s, "tag").every(t => t > s.now + 44 * 60000));
+
 // --- the clock is the real clock ---
 const realNow = Date.UTC(2026, 11, 14, 15, 0);
 const live = E.newState(realNow);

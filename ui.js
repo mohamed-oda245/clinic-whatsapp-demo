@@ -65,7 +65,7 @@
     const days = [...new Set(all.map(x => E.dayStart(x.t)))].sort((a, b) => a - b);
     if (days.indexOf(slotsDay) < 0) slotsDay = days[0];
     const times = all.filter(x => E.dayStart(x.t) === slotsDay).map(x => x.t).sort((a, b) => a - b);
-    const free = times.filter(t => E.slotState(S, slotsBranch, t) === "free").length;
+    const free = times.filter(t => !E.isPast(S, t) && E.slotState(S, slotsBranch, t) === "free").length;
     const pill = d => d === E.dayStart(S.now) ? "النهاردة" : (d === E.dayStart(S.now) + E.DAY ? "غدًا" : E.fmtDay(d).replace(" " + new Date(d + E.TZ).getUTCFullYear(), ""));
     let html = '<div class="pad">';
     html += '<div class="seg br">' + C.branches.map(b => '<button type="button" data-br="' + b.id + '" class="' + (slotsBranch === b.id ? "on" : "") + '">' + esc(b.ar) + "</button>").join("") + "</div>";
@@ -75,14 +75,15 @@
     html += '<p class="hint">' + free + " ميعاد فاضي · " + (times.length - free) + " محجوز أو ماسك. دوس على أي ميعاد فاضي عشان تحجزه من الشات.</p>";
     html += '<div class="slots">';
     times.forEach(t => {
-      const st = E.slotState(S, slotsBranch, t);
+      const past = E.isPast(S, t);
+      const st = past ? "past" : E.slotState(S, slotsBranch, t);
       const b = S.bookings.find(x => x.branch === slotsBranch && x.t === t && x.status !== "cancelled");
-      const label = { free: "فاضي", held: "ماسك", booked: "محجوز", attended: "حضر", no_show: "غياب" }[st] || st;
+      const label = { free: "فاضي", held: "ماسك", booked: "محجوز", attended: "حضر", no_show: "غياب", past: "فات" }[st] || st;
       html += '<button type="button" class="slot ' + st + '" data-t="' + t + '"' + (st === "free" ? "" : " disabled") + ">" +
         "<b>" + E.fmtTime(t) + "</b><span>" + label + (b ? " · " + esc(b.name.split(" ")[0]) : "") + "</span></button>";
     });
     html += "</div>";
-    html += '<div class="legend"><span class="k free"></span>فاضي <span class="k held"></span>ماسك <span class="k booked"></span>محجوز <span class="k attended"></span>حضر <span class="k no_show"></span>غياب</div>';
+    html += '<div class="legend"><span class="k free"></span>فاضي <span class="k held"></span>ماسك <span class="k booked"></span>محجوز <span class="k attended"></span>حضر <span class="k no_show"></span>غياب <span class="k past"></span>فات</div>';
     const dayB = S.bookings.filter(b => b.branch === slotsBranch && E.dayStart(b.t) === slotsDay).sort((a, b) => a.t - b.t);
     html += '<h3 class="sect">حجوزات ' + esc(pill(slotsDay)) + " في " + esc(E.BR(slotsBranch).shortAr) + "</h3>";
     html += dayB.length
