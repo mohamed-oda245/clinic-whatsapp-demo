@@ -13,7 +13,15 @@ const book = (s, svcNum, brNum, name, phone) => {
 // --- answers ---
 let s = E.newState();
 E.receive(s, "السلام عليكم");
-ok("greeting answered", /أهلًا/.test(last(s)));
+ok("a greeting gets a greeting back, not a menu", /وعليكم السلام/.test(last(s)), last(s));
+E.receive(s, "ازيك");
+ok("'how are you' is answered like a person and asks back", /بخير|تمام|الحمد لله/.test(last(s)) && /\?|؟/.test(last(s)), last(s));
+E.receive(s, "صباح الخير");
+ok("'good morning' gets 'صباح النور' and keeps the conversation going", /صباح النور/.test(last(s)) && /الأسعار|ميعاد/.test(last(s)), last(s));
+E.receive(s, "تمام");
+ok("a social one-word reply gets a social answer", last(s).length < 120 && /\?|؟/.test(last(s)), last(s));
+E.receive(s, "صباح الخير، بكام البوتوكس؟");
+ok("a greeting in front of a question gets both", /صباح النور/.test(last(s)) && /3,500/.test(last(s)), last(s));
 E.receive(s, "الأسعار كام؟");
 ok("prices list all five services", C.services.every(x => last(s).includes(x.ar)), last(s));
 E.receive(s, "بكام البوتوكس؟");
@@ -34,6 +42,27 @@ E.receive(s, "بتقبلوا فيزا؟");
 ok("payment answered", /فيزا/.test(last(s)));
 E.receive(s, "في باركينج؟");
 ok("parking answered", /باركينج|جراج/i.test(last(s)));
+
+// --- the reviewer's tone pass ---
+s = E.newState();
+E.receive(s, "عندي وجع في وشي من امبارح اعمل ايه");
+const med = last(s);
+ok("a casual medical question is answered warmly, not refused flatly", /آسف/.test(med) && /الفريق/.test(med), med);
+ok("it still hands off to the clinic", s.events.some(e => e.type === "handoff" && e.why === "medical"));
+ok("it gives no advice, no diagnosis, no dose", !/جرعة|قرص|مرهم|مضاد|خد |خدي |أنصحك|انصحك|تشخيص/.test(med), med);
+ok("it still points to the clinic for an emergency", /كلم العيادة/.test(med));
+E.receive(s, "عايزة احجز بكرة");
+ok("a short message with no punctuation still books", /تحب تحجز لإيه/.test(last(s)), last(s));
+E.receive(s, "hello how are you");
+ok("English small talk is answered in English", /good here|well, thank|How are you/i.test(last(s)) && !/[\u0600-\u06FF]/.test(last(s)), last(s));
+E.receive(s, "I have a question");
+ok("an unclear English message asks one question instead of guessing", /\?/.test(last(s)) && !/[\u0600-\u06FF]/.test(last(s)), last(s));
+s = E.newState();
+E.receive(s, "ممكن أسأل حاجة؟");
+ok("an unclear Arabic message asks one question and still logs a handoff", /؟|\?/.test(last(s)) && s.events.some(e => e.type === "handoff"), last(s));
+const before = last(s);
+E.receive(s, "مش فاهم قصدي");
+ok("two unclear messages do not get the same sentence twice", last(s) !== before);
 
 // --- never a dead end ---
 s = E.newState();

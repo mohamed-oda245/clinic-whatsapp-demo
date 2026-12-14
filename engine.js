@@ -33,6 +33,13 @@
   const T = {
     ar: {
       greet: () => "أهلًا بيك في " + C.nameAr + "\nأنا مساعد العيادة. أقدر أقولك الأسعار والمواعيد والفروع والدكاترة، وأحجزلك ميعاد في الفرع اللي يناسبك.\nتحب نبدأ بإيه؟",
+      greetBack: () => ["الحمد لله بخير، شكرًا إنك سألت. إنت عامل إيه؟", "أنا تمام، ربنا يخليك. إنت أخبارك إيه؟", "بخير والحمد لله. إنت عامل إيه النهاردة؟"],
+      greetAsk: () => ["أقدر أقولك الأسعار أو المواعيد، أو أحجزلك ميعاد في الفرع اللي يناسبك.", "تحب أعرفك بالأسعار، ولا أحجزلك ميعاد على طول؟", "قولي تحب تعرف إيه: الأسعار، المواعيد، الفروع، ولا تحجز ميعاد؟"],
+      social: () => ["تمام، ربنا يخليك. تحب أساعدك في حاجة؟", "الحمد لله. قولي بس محتاج إيه وأنا معاك.", "كويس. تحب نبدأ بحاجة معينة؟"],
+      unclear: () => [
+        "مش متأكد إني فهمت قصدك بالظبط، ومش هخمّن. تقصد حاجة عن الأسعار والمواعيد، ولا سؤال طبي تحب حد من الفريق يرد عليه؟",
+        "وصلتني رسالتك. عايز أجاوبك صح، فمش هخمّن: تقصد الأسعار والمواعيد، ولا حاجة تخص حالة معينة؟"
+      ],
       prices: () => "الأسعار (أرقام تجريبية للديمو):\n" + priceList("ar") + "\nالسعر النهائي بيتحدد في الكشف.",
       priceOne: id => svc(id, "ar") + ": " + nf(svcPrice(id)) + " جنيه (سعر تجريبي). السعر النهائي بيتحدد في الكشف.",
       hours: () => C.hoursAr + " الفروع الاتنين بنفس المواعيد.",
@@ -48,7 +55,7 @@
       child: () => C.faq.childAr,
       wait: () => C.faq.waitAr,
       offer: () => C.faq.offerAr,
-      medical: () => "السؤال ده طبي، ومش هرد عليه من غير الدكتور. سجلته وبعته للفريق، وحد هيكلمك على نفس الرقم.\nلو في ألم شديد أو تورم أو نزيف: اتصل بالعيادة على " + C.phone + " فورًا.",
+      medical: () => "أنا آسف إنك حاسس بكده. مش هقدر أفتي في حاجة طبية زي دي من غير ما الدكتور يشوفها بنفسه، وده مش تهرب — مفيش حد يخمّن في حاجة زي كده.\nسجلت اللي قلته وبعته للعيادة، وحد من الفريق هيكلمك على الرقم ده. ولو الألم شديد أو في تورم أو نزيف، كلم العيادة على " + C.phone + " على طول.",
       human: () => "تمام، بعت للفريق إنك عايز تكلم حد. حد هيرد عليك على نفس الرقم ده.\nلو مستعجل: " + C.phone + ".",
       complaint: () => "آسف إن ده حصل. سجلت الشكوى ورفعتها للمدير، وحد هيكلمك النهاردة.",
       thanks: () => "العفو، تحت أمرك في أي وقت.",
@@ -76,6 +83,13 @@
     },
     en: {
       greet: () => "Hello, this is " + C.nameEn + "\nI can give you prices, hours, our branches and doctors, and book you a slot at either branch.\nWhat do you need?",
+      greetBack: () => ["All good here, thanks for asking. How are you doing?", "I am well, thank you. How is your day going?"],
+      greetAsk: () => ["I can give you prices or hours, or book you a slot at either branch.", "Shall I tell you the prices, or book you an appointment?", "Tell me what you need: prices, hours, branches, or a booking."],
+      social: () => ["Good to hear. What can I help you with?", "Thanks. Tell me what you need and I am on it."],
+      unclear: () => [
+        "I would rather not guess at that. Is it about prices and appointments, or a medical question for the team?",
+        "I have got your message. To answer it properly rather than guess: is it about prices and hours, or about a specific case?"
+      ],
       prices: () => "Prices (sample figures for the demo):\n" + priceList("en") + "\nThe final price is set at the consultation.",
       priceOne: id => svc(id, "en") + ": " + nf(svcPrice(id)) + " EGP (sample price). The final price is set at the consultation.",
       hours: () => "Saturday to Thursday, 12 noon to 9 pm. Both branches keep the same hours.",
@@ -91,7 +105,7 @@
       child: () => "The clinic sees adults from 18; younger cases are referred to a paediatric clinic.",
       wait: () => "We run on appointment time; the usual wait in the clinic is under 10 minutes.",
       offer: () => "There are no offers at the moment. Prices are fixed and the consultation sets the final price.",
-      medical: () => "That is a medical question, so I will not answer it without the doctor. I have logged it for the team and someone will call you on this number.\nIf there is severe pain, swelling or bleeding, call the clinic on " + C.phone + " now.",
+      medical: () => "I am sorry you are going through that. I will not answer a medical question like this myself — the doctor needs to see it, and guessing would be worse than saying nothing.\nI have logged what you said for the clinic and someone will call you on this number. If there is severe pain, swelling or bleeding, call the clinic on " + C.phone + " now.",
       human: () => "Done, I have told the team you want a person. Someone will reply on this number.\nIn a hurry: " + C.phone + ".",
       complaint: () => "I am sorry that happened. I have logged the complaint and passed it to the manager; someone will call you today.",
       thanks: () => "You are welcome, any time.",
@@ -142,6 +156,21 @@
   };
   const hasAny = (t, words) => { const tk = tokens(t); return words.some(w => wordHit(tk, w)); };
   const RE_REF = /orc[-\s]?(\d{3,4})/i;
+  const GREET_WORDS = ["صباح", "مساء", "السلام عليكم", "سلام", "ازيك", "اخبارك", "عامل ايه", "عامله ايه", "اهلا", "هاي", "هلو", "مرحبا", "hello", "hi", "hey", "morning", "evening", "how are you"];
+  function greetLine(lang, t) {
+    if (lang === "en") {
+      if (/morning/.test(t)) return "Morning!";
+      if (/evening/.test(t)) return "Evening!";
+      if (/how are you/.test(t)) return "All good here, thanks for asking.";
+      return "Hi!";
+    }
+    if (/صباح/.test(t)) return "صباح النور.";
+    if (/مساء/.test(t)) return "مساء النور.";
+    if (/السلام عليكم/.test(t)) return "وعليكم السلام ورحمة الله.";
+    if (/ازيك|اخبارك|عامل ايه|عامله ايه/.test(t)) return "أنا بخير، شكرًا إنك سألت.";
+    return "أهلًا بيك.";
+  }
+  const isGreet = t => hasAny(norm(t), GREET_WORDS);
 
   const K = {
     medical: ["الم", "وجع", "بتوجعني", "ورم", "تورم", "نزيف", "حامل", "حمل", "مضاعف", "التهاب", "حساسيه", "اثار", "ندبه", "نتيجه", "نتيجة", "pain", "hurt", "swell", "bleed", "pregnan", "side effect", "infection", "complication", "allerg"],
@@ -165,6 +194,7 @@
     wait: ["انتظار", "هستني", "wait", "delay"],
     offer: ["عرض", "عروض", "خصم", "discount", "offer", "package", "باكدج"],
     thanks: ["شكرا", "متشكر", "تسلم", "thanks", "thank you"],
+    social: ["الحمد لله", "تمام", "كويس", "ربنا يخليك", "fine", "good thanks", "not bad"],
     greet: ["مرحبا", "السلام عليكم", "اهلا", "هاي", "هلو", "صباح", "مساء", "ازيك", "hello", "hi", "hey", "good morning", "good evening"],
     yes: ["تاكيد", "اكد", "موافق", "ايوه", "نعم", "ماشي", "confirm", "yes", "ok", "okay", "sure"],
     no: ["الغاء", "لا", "مش عايز", "cancel", "no", "nope"],
@@ -210,6 +240,7 @@
     if (hit("offer")) return "offer";
     if (hit("services")) return "services";
     if (hit("thanks")) return "thanks";
+    if (hit("social")) return "social";
     if (hit("greet")) return "greet";
     if (findService(raw)) return "services";
     return "unknown";
@@ -276,6 +307,7 @@
     [0, 1].forEach(i => { s.events.push({ at: T0 - (25 - i * 3) * MIN, type: "in", intent: i ? "address" : "price", text: "" }); s.events.push({ at: T0 - (24 - i * 3) * MIN, type: "out" }); });
   }
 
+  const pick = (arr, s) => arr[(s.rot = ((s.rot || 0) + 1)) % arr.length];
   const slotState = (s, b, t) => {
     const bk = s.bookings.find(x => x.branch === b && x.t === t && x.status !== "cancelled");
     if (bk) return bk.status;
@@ -296,7 +328,11 @@
   const branchLoad = s => C.branches.map(b => ({ b: b.id, free: freeSlots(s, b.id).length, booked: s.bookings.filter(x => x.branch === b.id && x.status === "booked").length }));
 
   // ---------- writing ----------
-  function bot(s, text, kind) { s.messages.push({ from: "bot", text, at: s.now, kind }); s.events.push({ at: s.now, type: "out" }); }
+  function bot(s, text, kind) {
+    if (s.conv && s.conv._prefix) { text = s.conv._prefix + " " + text; s.conv._prefix = null; }
+    s.messages.push({ from: "bot", text, at: s.now, kind });
+    s.events.push({ at: s.now, type: "out" });
+  }
   function ev(s, type, extra) { s.events.push(Object.assign({ at: s.now, type }, extra || {})); }
   function handoff(s, text, why) { s.events.push({ at: s.now, type: "handoff", text, why }); }
   function upsertSheet(s, b, kind) {
@@ -321,6 +357,8 @@
     else if (/[a-z]{2,}/i.test(bare)) c.lang = "en";
     const L = T[c.lang];
     const intent = detect(text);
+    // "صباح الخير، بكام البوتوكس؟" gets the greeting back and then the answer
+    if (intent !== "greet" && intent !== "social" && isGreet(text)) s.conv._prefix = greetLine(c.lang, norm(text));
     s.events.push({ at: s.now, type: "in", intent, text });
 
     const num = /^\d{1,2}$/.test(text) ? Number(text) : null;
@@ -431,10 +469,19 @@
       case "wait": return bot(s, L.wait());
       case "offer": return bot(s, L.offer());
       case "thanks": return bot(s, L.thanks());
-      case "greet": return bot(s, L.greet());
-      default:
+      case "social": return bot(s, pick(L.social(), s));
+      case "greet": {
+        const t = norm(text);
+        const back = /ازيك|اخبارك|عامل ايه|عامله ايه|how are you/.test(t);
+        const head = back ? pick(L.greetBack(), s) : greetLine(c.lang, t);
+        return bot(s, head + " " + pick(L.greetAsk(), s));
+      }
+      default: {
+        // no guessing: one clarifying question, and the clinic still sees the message
         handoff(s, text.slice(0, 80), "no answer in the answer list");
-        return bot(s, L.fallback());
+        const bank = L.unclear();
+        return bot(s, bank[(s.unclear = ((s.unclear || 0) + 1)) % bank.length]);
+      }
     }
   }
 
