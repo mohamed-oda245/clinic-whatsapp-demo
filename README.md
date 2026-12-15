@@ -19,11 +19,13 @@ A simulation. The clinic, the branches, the patients, the prices and the daily n
 ## Tests
 
 ```
-node test/check.js                                  # 74 checks on the engine, no dependencies
-node test/browser.mjs http://localhost:8099/        # 36 checks in real Chrome at 390 and 1280 px
+node test/check.js                                  # 150 checks on the engine, no dependencies
+node test/browser.mjs http://localhost:8099/        # 45 checks in real Chrome at 390 and 1280 px
+node test/chat-layer.test.js                        # 25 checks on the layer, network mocked
+node test/layer-proof.mjs                           # 4 end-to-end proofs of the layer behind a local proxy
 ```
 
-Serve with `cd . && python3 -m http.server 8099`.
+Serve with `cd . && python3 -m http.server 8099` (the browser and proof scripts start their own server).
 
 ## The conversation layer (off by default)
 
@@ -50,4 +52,4 @@ POST <proxy>   {"messages":[{"role":"system","content":"..."},{"role":"user","co
 
 The proxy adds the provider key server-side and forwards to any OpenAI-compatible provider. Never put the key in this repository.
 
-Tests: `node test/llm.test.js` (25 checks, network mocked: routing, the number guard, medical guard, timeout, four failure modes, no key in any file).
+Tests: `node test/chat-layer.test.js` (25 checks, network mocked: routing, the number guard, medical guard, timeout, four failure modes, no key in any file) and `node test/layer-proof.mjs` (a real browser against a 40-line local proxy that plays the provider, so the whole path is exercised with no key: a routed price question answered by the engine, small talk in the model's words, a handoff reaching the report).
