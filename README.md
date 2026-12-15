@@ -27,6 +27,8 @@ node test/layer-proof.mjs                           # 4 end-to-end proofs of the
 
 Serve with `cd . && python3 -m http.server 8099` (the browser and proof scripts start their own server).
 
+The two Chrome scripts need `puppeteer-core` (`npm i puppeteer-core`) and a Chrome binary (`CHROME=/usr/bin/google-chrome` by default). `test/check.js` and `test/chat-layer.test.js` need nothing.
+
 ## The conversation layer (off by default)
 
 `chat-layer.js` is a model layer over the engine. It is **disabled on the live page**: with no proxy configured it does nothing and the engine answers every message, exactly as before.
