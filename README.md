@@ -1,5 +1,7 @@
 # Clinic WhatsApp assistant — demo
 
+[![tests](https://github.com/mohamed-oda245/clinic-whatsapp-demo/actions/workflows/tests.yml/badge.svg)](https://github.com/mohamed-oda245/clinic-whatsapp-demo/actions/workflows/tests.yml)
+
 A browser demo of a clinic's WhatsApp assistant, shaped like a phone so it can be shown on one.
 
 **Live:** https://mohamed-oda245.github.io/clinic-whatsapp-demo/
@@ -26,6 +28,8 @@ node test/layer-proof.mjs                           # 4 end-to-end proofs of the
 ```
 
 Serve with `cd . && python3 -m http.server 8099` (the browser and proof scripts start their own server).
+
+`.github/workflows/tests.yml` runs `test/check.js` and `test/chat-layer.test.js` on every push: 150 engine checks and 25 chat-layer checks. The suite was shown to fail before the badge went up: multiplying the price in the `priceOne` reply by ten failed four of the 150, the price checks for a single service, a service after a greeting, and two greetings-then-question turns.
 
 The two Chrome scripts need `puppeteer-core` (`npm i puppeteer-core`) and a Chrome binary (`CHROME=/usr/bin/google-chrome` by default). `test/check.js` and `test/chat-layer.test.js` need nothing.
 
