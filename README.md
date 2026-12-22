@@ -22,7 +22,7 @@ A simulation. The clinic, the branches, the patients, the prices and the daily n
 
 ```
 node test/check.js                                  # 150 checks on the engine, no dependencies
-node test/browser.mjs http://localhost:8099/        # 45 checks in real Chrome at 390 and 1280 px
+node test/browser.mjs http://localhost:8099/        # 54 checks in real Chrome at 390 and 1280 px
 node test/chat-layer.test.js                        # 25 checks on the layer, network mocked
 node test/layer-proof.mjs                           # 4 end-to-end proofs of the layer behind a local proxy
 ```
